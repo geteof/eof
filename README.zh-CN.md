@@ -8,7 +8,7 @@
 
 在 iPhone 和 iPad 上，阅读 Agent 写下的代码、Markdown 与 HTML。
 
-[![TestFlight](https://img.shields.io/badge/TestFlight-public%20beta-111111?logo=apple&logoColor=white)](https://testflight.apple.com/join/uJPkDruK) [![Website](https://img.shields.io/badge/geteof.app-111111)](https://geteof.app) [![Stars](https://img.shields.io/github/stars/geteof/eof?style=flat&color=111111)](https://github.com/geteof/eof/stargazers) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)<br>
+[![App Store](https://img.shields.io/badge/App%20Store-free-111111?logo=apple&logoColor=white)](https://apps.apple.com/app/id6835582955) [![Website](https://img.shields.io/badge/geteof.app-111111)](https://geteof.app) [![Stars](https://img.shields.io/github/stars/geteof/eof?style=flat&color=111111)](https://github.com/geteof/eof/stargazers) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)<br>
 ![iPhone](https://img.shields.io/badge/iPhone-000000?logo=apple&logoColor=white) ![iPad](https://img.shields.io/badge/iPad-000000?logo=apple&logoColor=white) ![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000)
 
 [English](README.md) · 简体中文
@@ -28,8 +28,8 @@ EOF 只打开单个文件。它首先是一款阅读器，也支持编辑，但�
 
 ## 安装
 
-- **TestFlight（免费公测）**：<https://testflight.apple.com/join/uJPkDruK>
-- **App Store**：即将上线。
+- **App Store（免费）**：<https://apps.apple.com/app/id6835582955>
+- **TestFlight（测试版）**：<https://testflight.apple.com/join/uJPkDruK>
 
 需要 iOS 17 或 iPadOS 17 及以上版本。你可以从「文件」App、其他应用的分享菜单打开文件，或直接将文件拖放到 EOF 中。
 

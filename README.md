@@ -8,7 +8,7 @@
 
 Read the code, Markdown and HTML your agent wrote, on iPhone and iPad.
 
-[![TestFlight](https://img.shields.io/badge/TestFlight-public%20beta-111111?logo=apple&logoColor=white)](https://testflight.apple.com/join/uJPkDruK) [![Website](https://img.shields.io/badge/geteof.app-111111)](https://geteof.app) [![Stars](https://img.shields.io/github/stars/geteof/eof?style=flat&color=111111)](https://github.com/geteof/eof/stargazers) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)<br>
+[![App Store](https://img.shields.io/badge/App%20Store-free-111111?logo=apple&logoColor=white)](https://apps.apple.com/app/id6835582955) [![Website](https://img.shields.io/badge/geteof.app-111111)](https://geteof.app) [![Stars](https://img.shields.io/github/stars/geteof/eof?style=flat&color=111111)](https://github.com/geteof/eof/stargazers) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)<br>
 ![iPhone](https://img.shields.io/badge/iPhone-000000?logo=apple&logoColor=white) ![iPad](https://img.shields.io/badge/iPad-000000?logo=apple&logoColor=white) ![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
@@ -28,8 +28,8 @@ EOF opens single files. It is a reader first; it also edits, but it is not an ID
 
 ## Install
 
-- **TestFlight (free public beta):** <https://testflight.apple.com/join/uJPkDruK>
-- **App Store:** coming soon.
+- **App Store (free):** <https://apps.apple.com/app/id6835582955>
+- **TestFlight (beta builds):** <https://testflight.apple.com/join/uJPkDruK>
 
 Requires iOS or iPadOS 17 or later. Open a file from the Files app, from another app's share sheet, or by dropping it onto EOF.
 

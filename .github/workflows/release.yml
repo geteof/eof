@@ -176,7 +176,8 @@ jobs:
           {
             python3 -c 'import json; n = json.load(open("Release/notes.json")); print(n["en-US"]); print(); print(n["zh-Hans"])'
             echo
-            echo "TestFlight: https://testflight.apple.com/join/uJPkDruK"
+            echo "App Store: https://apps.apple.com/app/id6835582955"
+            echo "TestFlight (beta): https://testflight.apple.com/join/uJPkDruK"
             if [ -n "$previous" ]; then
               echo
               echo "## Changes since $previous"
