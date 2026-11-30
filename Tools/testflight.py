@@ -31,7 +31,7 @@ class Client:
         return jwt.encode({"iss": self.issuer, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
                           self.key, algorithm="ES256", headers={"kid": self.key_id, "typ": "JWT"})
 
-    def call(self, method, path, query=None, body=None):
+    def call(self, method, path, query=None, body=None, retry_not_found=0):
         url = API + path + ("?" + urllib.parse.urlencode(query) if query else "")
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(url, data=data, method=method, headers={
@@ -42,6 +42,11 @@ class Client:
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")
+            # A build that has just turned VALID can still be unknown to beta groups for a while.
+            if error.code == 404 and retry_not_found > 0:
+                print(f"{method} {path}: 404, retrying in 60 s", flush=True)
+                time.sleep(60)
+                return self.call(method, path, query, body, retry_not_found - 1)
             raise SystemExit(f"{method} {path} failed with {error.code}: {detail}")
 
 
@@ -91,12 +96,12 @@ def add_to_group(client, app, build, name):
     if group is None:
         raise SystemExit(f"no beta group named {name!r}")
     client.call("POST", f"/betaGroups/{group['id']}/relationships/builds",
-                body={"data": [{"type": "builds", "id": build}]})
+                body={"data": [{"type": "builds", "id": build}]}, retry_not_found=10)
     print(f"added to {name}")
 
 
 def submit_for_review(client, build):
-    state = client.call("GET", f"/builds/{build}/buildBetaDetail")["data"]["attributes"].get("externalBuildState")
+    state = client.call("GET", f"/builds/{build}/buildBetaDetail", retry_not_found=10)["data"]["attributes"].get("externalBuildState")
     if state in ("WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "BETA_APPROVED", "IN_BETA_TESTING"):
         print(f"already {state}; not submitting again")
         return
