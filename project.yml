@@ -21,14 +21,12 @@ packages:
   Runestone:
     url: https://github.com/simonbs/Runestone
     revision: 00426ba7f8681a90c1ea0b5c03a0e0bec8cba883
+  # simonbs/TreeSitterLanguages 4442182303a0, vendored by Tools/vendor-languages.py with each
+  # grammar's parse tables moved to App/Resources/Grammars to keep the app small.
   TreeSitterLanguages:
-    url: https://github.com/simonbs/TreeSitterLanguages
-    revision: 4442182303a00bf2764b10ead923a1066a0946f6
+    path: Vendor/TreeSitterLanguages
   # Grammars that TreeSitterLanguages does not carry. Each is a plain C target; their highlight
   # queries are copied into App/Resources/Queries so the app does not depend on bundle names.
-  TreeSitterKotlin:
-    url: https://github.com/fwcd/tree-sitter-kotlin
-    revision: d6af96d2e23ef0a8ff5ab512864378cf08fba311
   TreeSitterDockerfile:
     url: https://github.com/camdencheek/tree-sitter-dockerfile
     revision: 971acdd908568b4531b0ba28a445bf0bb720aba5
@@ -48,7 +46,8 @@ targets:
     dependencies:
       - package: EOFCore
       - package: Runestone
-      - package: TreeSitterKotlin
+      - package: EOFGrammars
+        product: TreeSitterKotlinEOF
       - package: TreeSitterDockerfile
       - package: TreeSitterIni
       - package: EOFGrammars
@@ -125,8 +124,8 @@ targets:
         product: TreeSitterBashRunestone
       - package: TreeSitterLanguages
         product: TreeSitterFishRunestone
-      - package: EOFGrammars
-        product: TreeSitterSQLEOF
+      - package: TreeSitterLanguages
+        product: TreeSitterSQLRunestone
       - package: TreeSitterLanguages
         product: TreeSitterLuaRunestone
       - package: TreeSitterLanguages

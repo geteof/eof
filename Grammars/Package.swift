@@ -2,28 +2,19 @@
 import PackageDescription
 
 /// Tree-sitter grammars vendored by Tools/grammars.py: generated C parsers at pinned upstream
-/// revisions, one C target each, with their upstream licence beside the sources. Grammars in
-/// `packed` have their parse tables in App/Resources/Grammars (Tools/pack-grammar.py) and read
-/// them through EOFGrammarTables.
+/// revisions, one C target each, with their upstream licence beside the sources. Their parse tables
+/// are in App/Resources/Grammars (Tools/pack-grammar.py); EOFGrammarTables reads them, for these
+/// grammars and for those in Vendor/TreeSitterLanguages.
 let grammars = [
     "TreeSitterMakeEOF", "TreeSitterPowerShellEOF", "TreeSitterBatchEOF", "TreeSitterGroovyEOF", "TreeSitterGraphQLEOF",
-    "TreeSitterNginxEOF", "TreeSitterZigEOF", "TreeSitterClojureEOF", "TreeSitterGitignoreEOF",
+    "TreeSitterNginxEOF", "TreeSitterZigEOF", "TreeSitterClojureEOF", "TreeSitterGitignoreEOF", "TreeSitterKotlinEOF",
 ]
-let packed = ["TreeSitterSQLEOF"]
 
 let package = Package(
     name: "EOFGrammars",
     platforms: [.iOS(.v17), .macOS(.v14)],
-    products: (grammars + packed).map { .library(name: $0, targets: [$0]) },
+    products: (grammars + ["EOFGrammarTables"]).map { .library(name: $0, targets: [$0]) },
     targets: grammars.map { name in
-        .target(
-            name: name,
-            path: "Sources/\(name)",
-            exclude: ["LICENSE"],
-            publicHeadersPath: "include",
-            cSettings: [.headerSearchPath(".")]
-        )
-    } + packed.map { name in
         .target(
             name: name,
             dependencies: ["EOFGrammarTables"],

@@ -16,8 +16,9 @@ towards the installed size. This tool:
 The table layout is the same on the host and on iOS because the tables hold only fixed-width
 integers and structs of them (no pointers), and both are little-endian 64-bit.
 
-Usage: Tools/pack-grammar.py <grammar src dir with parser.c> <name> <target dir> [<cc>]
-       e.g. Tools/pack-grammar.py /tmp/tsl/Sources/TreeSitterSQL/src sql Grammars/Sources/TreeSitterSQLEOF
+Usage: Tools/pack-grammar.py <grammar src dir with parser.c> <resource name> <target dir> [<cc>]
+The target dir may be the source dir (packs in place). Tools/vendor-languages.py and
+Tools/grammars.py call it for every grammar.
 """
 import os
 import pathlib
@@ -42,9 +43,9 @@ TABLES = [
 
 
 def definition_span(lines, name):
-    """Line range of `static const <type> <name>[...] = { ... };`, or None."""
+    """Line range of `static [const] <type> <name>[...] = { ... };`, or None."""
     start = next((i for i, line in enumerate(lines)
-                  if line.startswith("static const ") and re.search(rf"\b{name}\b\s*\[", line) and line.rstrip().endswith("= {")), None)
+                  if line.startswith("static ") and re.search(rf"\b{name}\b\s*\[", line) and line.rstrip().endswith("= {")), None)
     if start is None:
         return None
     end = next(i for i in range(start + 1, len(lines)) if lines[i] == "};")
@@ -52,11 +53,13 @@ def definition_span(lines, name):
 
 
 def main():
-    src, name, target = pathlib.Path(sys.argv[1]), sys.argv[2], ROOT / sys.argv[3]
+    src, name, target = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2], (ROOT / sys.argv[3]).resolve()
     cc = sys.argv[4] if len(sys.argv) > 4 else "cc"
     parser = (src / "parser.c").read_text()
     lines = parser.split("\n")
     present = [(c, field) for c, field in TABLES if definition_span(lines, c)]
+    if not present:
+        raise SystemExit(f"{name}: no parse tables found in {src / 'parser.c'}")
 
     # 1. Dump the tables with the host compiler.
     with tempfile.TemporaryDirectory() as tmp:
@@ -97,8 +100,9 @@ def main():
     for c, field in present:
         out, count = re.subn(rf"(\.{field} = )[^,\n]*\b{c}\b[^,\n]*,", r"\1NULL,", out)
         assert count == 1, (c, count)
-    out = out.replace('#include "tree_sitter/parser.h"', '#include "tree_sitter/parser.h"\n#include "eof_grammar_tables.h"\n#include <pthread.h>', 1)
-    out, count = re.subn(r"static const TSLanguage language = \{", "static TSLanguage language = {", out)
+    out, count = re.subn(r'(#include [<"]tree_sitter/parser\.h[>"])', r'\1\n#include "eof_grammar_tables.h"\n#include <pthread.h>', out, count=1)
+    assert count == 1, "no tree_sitter/parser.h include"
+    out, count = re.subn(r"static (?:const )?TSLanguage language = \{", "static TSLanguage language = {", out)
     assert count == 1
     fill = "\n".join(f"  language.{field} = (const void *)(base + entries[{2 * i}]);" for i, (_, field) in enumerate(present))
     loader = f"""
@@ -121,7 +125,7 @@ static void eof_fill(void) {{
 
     target.mkdir(parents=True, exist_ok=True)
     (target / "parser.c").write_text(out)
-    for extra in ("scanner.c", "scanner.cc", "tree_sitter"):
+    for extra in ([] if target == src else ["scanner.c", "scanner.cc", "tree_sitter"]):
         if (src / extra).is_dir():
             shutil.copytree(src / extra, target / extra, dirs_exist_ok=True)
         elif (src / extra).exists():

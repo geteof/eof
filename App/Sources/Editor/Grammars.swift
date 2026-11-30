@@ -3,7 +3,7 @@ import Foundation
 import Runestone
 import TreeSitterDockerfile
 import TreeSitterIni
-import TreeSitterKotlin
+import TreeSitterKotlinEOF
 import TreeSitterMakeEOF
 import TreeSitterPowerShellEOF
 import TreeSitterBatchEOF
@@ -13,7 +13,6 @@ import TreeSitterNginxEOF
 import TreeSitterZigEOF
 import TreeSitterClojureEOF
 import TreeSitterGitignoreEOF
-import TreeSitterSQLEOF
 import TreeSitterSwiftRunestone
 import TreeSitterObjectiveCRunestone
 import TreeSitterCRunestone
@@ -42,6 +41,7 @@ import TreeSitterMarkdownRunestone
 import TreeSitterMarkdownInlineRunestone
 import TreeSitterBashRunestone
 import TreeSitterFishRunestone
+import TreeSitterSQLRunestone
 import TreeSitterLuaRunestone
 import TreeSitterDiffRunestone
 import TreeSitterDartRunestone
@@ -157,10 +157,7 @@ enum Grammars {
         case "markdownInline": return .markdownInline
         case "bash": return .bash
         case "fish": return .fish
-        case "sql":
-            // The parse tables are a bundled resource (Tools/pack-grammar.py); without it, no highlighting.
-            guard let language = tree_sitter_sql() else { return nil }
-            return TreeSitterLanguage(language, highlightsQuery: query("sql"), foldsQuery: query("sql-folds"))
+        case "sql": return .sql
         case "lua": return .lua
         case "diff": return .diff
         case "dart": return .dart
@@ -179,21 +176,27 @@ enum Grammars {
         case "julia": return .julia
         case "pascal": return .pascal
         // Grammars from their own repositories, with the highlight queries shipped in this app.
-        case "kotlin": return TreeSitterLanguage(tree_sitter_kotlin(), highlightsQuery: query("kotlin"))
-        case "dockerfile": return TreeSitterLanguage(tree_sitter_dockerfile(), highlightsQuery: query("dockerfile"))
-        case "ini": return TreeSitterLanguage(tree_sitter_ini(), highlightsQuery: query("ini"))
+        case "kotlin": return own(tree_sitter_kotlin(), "kotlin")
+        case "dockerfile": return own(tree_sitter_dockerfile(), "dockerfile")
+        case "ini": return own(tree_sitter_ini(), "ini")
         // Grammars vendored in Grammars/ by Tools/grammars.py.
-        case "make": return TreeSitterLanguage(tree_sitter_make(), highlightsQuery: query("make"))
-        case "powershell": return TreeSitterLanguage(tree_sitter_powershell(), highlightsQuery: query("powershell"))
-        case "batch": return TreeSitterLanguage(tree_sitter_batch(), highlightsQuery: query("batch"))
-        case "groovy": return TreeSitterLanguage(tree_sitter_groovy(), highlightsQuery: query("groovy"))
-        case "graphql": return TreeSitterLanguage(tree_sitter_graphql(), highlightsQuery: query("graphql"))
-        case "nginx": return TreeSitterLanguage(tree_sitter_nginx(), highlightsQuery: query("nginx"))
-        case "zig": return TreeSitterLanguage(tree_sitter_zig(), highlightsQuery: query("zig"))
-        case "clojure": return TreeSitterLanguage(tree_sitter_clojure(), highlightsQuery: query("clojure"))
-        case "gitignore": return TreeSitterLanguage(tree_sitter_gitignore(), highlightsQuery: query("gitignore"))
+        case "make": return own(tree_sitter_make(), "make")
+        case "powershell": return own(tree_sitter_powershell(), "powershell")
+        case "batch": return own(tree_sitter_batch(), "batch")
+        case "groovy": return own(tree_sitter_groovy(), "groovy")
+        case "graphql": return own(tree_sitter_graphql(), "graphql")
+        case "nginx": return own(tree_sitter_nginx(), "nginx")
+        case "zig": return own(tree_sitter_zig(), "zig")
+        case "clojure": return own(tree_sitter_clojure(), "clojure")
+        case "gitignore": return own(tree_sitter_gitignore(), "gitignore")
         default: return nil
         }
+    }
+
+    /// A grammar from Grammars/ (or its own repository) with the highlight query shipped in this
+    /// app. Its parse tables are a bundled resource; if that cannot be read, no highlighting.
+    private static func own(_ language: OpaquePointer?, _ name: String) -> TreeSitterLanguage? {
+        language.map { TreeSitterLanguage($0, highlightsQuery: query(name)) }
     }
 
     private static func query(_ name: String) -> TreeSitterLanguage.Query? {

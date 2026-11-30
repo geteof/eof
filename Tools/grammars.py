@@ -12,6 +12,7 @@ import json
 import pathlib
 import re
 import subprocess
+import sys
 import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -28,6 +29,8 @@ GRAMMARS = [
     ("zig", "TreeSitterZigEOF", "tree-sitter-grammars/tree-sitter-zig", "6479aa13f32f701c383083d8b28360ebd682fb7d", "queries/highlights.scm"),
     ("clojure", "TreeSitterClojureEOF", "sogaiu/tree-sitter-clojure", "e43eff80d17cf34852dcd92ca5e6986d23a7040f", ("nvim", "clojure")),
     ("gitignore", "TreeSitterGitignoreEOF", "shunsambongi/tree-sitter-gitignore", "f4685bf11ac466dd278449bcfe5fd014e94aa504", ("nvim", "gitignore")),
+    # Its query, App/Resources/Queries/kotlin.scm, is maintained by hand.
+    ("kotlin", "TreeSitterKotlinEOF", "fwcd/tree-sitter-kotlin", "d6af96d2e23ef0a8ff5ab512864378cf08fba311", None),
 ]
 
 LUA_CLASSES = {"a": "A-Za-z", "d": "0-9", "l": "a-z", "u": "A-Z", "w": "A-Za-z0-9", "x": "0-9A-Fa-f", "s": r"\s", "p": r"\p{P}"}
@@ -151,7 +154,13 @@ for name, module, repo, rev, query_source in GRAMMARS:
     (target / "include" / f"{module}.h").write_text(
         f"#ifndef {module.upper()}_H\n#define {module.upper()}_H\n\n"
         "typedef struct TSLanguage TSLanguage;\n\n"
-        f"/// {repo} at {rev[:12]}, Tree-sitter ABI {abi}.\nconst TSLanguage *{symbol}(void);\n\n#endif\n")
+        f"/// {repo} at {rev[:12]}, Tree-sitter ABI {abi}. Its parse tables are in\n"
+        f"/// App/Resources/Grammars/{module}.grammar (Tools/pack-grammar.py); NULL if that is missing.\n"
+        f"const TSLanguage *{symbol}(void);\n\n#endif\n")
+    subprocess.run([sys.executable, "-I", str(ROOT / "Tools/pack-grammar.py"), str(target), module, str(target.relative_to(ROOT))], check=True)
+    if query_source is None:
+        print(f"{name:11} {symbol:24} ABI {abi}  {', '.join(sorted(copied))} (query kept)")
+        continue
     if isinstance(query_source, tuple):
         raw = read(nvim, f"runtime/queries/{query_source[1]}/highlights.scm")
         origin = f"nvim-treesitter ({NVIM[0]} at {NVIM[1][:12]}), Apache-2.0"
