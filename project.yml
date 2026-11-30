@@ -125,8 +125,8 @@ targets:
         product: TreeSitterBashRunestone
       - package: TreeSitterLanguages
         product: TreeSitterFishRunestone
-      - package: TreeSitterLanguages
-        product: TreeSitterSQLRunestone
+      - package: EOFGrammars
+        product: TreeSitterSQLEOF
       - package: TreeSitterLanguages
         product: TreeSitterLuaRunestone
       - package: TreeSitterLanguages

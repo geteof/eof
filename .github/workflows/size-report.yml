@@ -1,0 +1,57 @@
+# Measures what makes the app large: an unsigned Release build for iOS devices with a link map.
+name: Size report
+on:
+  push:
+    branches: ['size-*']
+  workflow_dispatch:
+jobs:
+  size:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/maps"
+          xcodebuild build -project EOF.xcodeproj -scheme EOF -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$RUNNER_TEMP/maps/\$(TARGET_NAME)-linkmap.txt" \
+            > "$RUNNER_TEMP/build.log" 2>&1 || { tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Report
+        run: |
+          app=$(find "$RUNNER_TEMP/dd/Build/Products" -name EOF.app -maxdepth 3 | head -1)
+          mkdir -p report
+          { echo "== app total"; du -sk "$app"
+            echo "== top-level items (KB)"; du -sk "$app"/* | sort -rn | head -40
+            echo "== binary"; ls -l "$app/EOF"; size -m "$app/EOF" | head -40
+            echo "== Assets.car"; ls -l "$app/Assets.car"
+            echo "== zipped (approximate download, uncompressed binary inside)"; (cd "$(dirname "$app")" && zip -qr -9 "$RUNNER_TEMP/app.zip" EOF.app && ls -l "$RUNNER_TEMP/app.zip")
+          } > report/summary.txt 2>&1
+          python3 - "$RUNNER_TEMP/maps/EOF-linkmap.txt" > report/by-object.txt <<'PY'
+          import re, sys, collections
+          objs, sizes, sec = {}, collections.Counter(), None
+          for line in open(sys.argv[1], encoding='latin-1'):
+              if line.startswith('# Object files:'): sec = 'o'; continue
+              if line.startswith('# Sections:'): sec = 's'; continue
+              if line.startswith('# Symbols:'): sec = 'y'; continue
+              if sec == 'o':
+                  m = re.match(r'\[\s*(\d+)\]\s+(.*)', line)
+                  if m: objs[m.group(1)] = m.group(2).strip()
+              elif sec == 'y':
+                  m = re.match(r'0x[0-9A-F]+\s+0x([0-9A-F]+)\s+\[\s*(\d+)\]', line)
+                  if m: sizes[m.group(2)] += int(m.group(1), 16)
+          groups = collections.Counter()
+          for i, n in sizes.items():
+              p = objs.get(i, '?')
+              m = re.search(r'/([^/]+)\.build/', p) or re.search(r'([^/]+)\.(?:a|o)\b', p)
+              groups[m.group(1) if m else p[-60:]] += n
+          total = sum(groups.values())
+          print(f'total linked {total/1e6:.1f} MB')
+          for k, v in groups.most_common(60): print(f'{v/1e6:8.2f} MB  {k}')
+          PY
+          cat report/summary.txt report/by-object.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: size-report
+          path: report

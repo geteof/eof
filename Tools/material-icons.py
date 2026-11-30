@@ -8,7 +8,7 @@ Get the package without running any of its scripts:
 
 Writes App/Resources/MaterialIcons.xcassets (one vector image set per icon that a mapping
 uses, with the theme's light variant where it has one) and App/Resources/material-icons.json
-(the name, extension, folder and language mappings). Re-run it to update to a newer release.
+(the name, extension and language mappings). Re-run it to update to a newer release.
 """
 import json
 import os
@@ -21,9 +21,10 @@ manifest = json.load(open(os.path.join(package, "dist", "material-icons.json")))
 version = json.load(open(os.path.join(package, "package.json")))["version"]
 definitions = manifest["iconDefinitions"]
 
-sections = ["fileExtensions", "fileNames", "folderNames", "languageIds"]
+# EOF opens files only, so folder icons are not shipped.
+sections = ["fileExtensions", "fileNames", "languageIds"]
 mapping = {section: manifest[section] for section in sections}
-used = {"file", "folder"}
+used = {"file"}
 for section in sections:
     used.update(mapping[section].values())
 

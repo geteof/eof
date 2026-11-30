@@ -204,8 +204,8 @@ private struct OpenDocumentRow: View {
     }
 }
 
-/// A file's icon in lists, drawn in a fixed square so every row lines up. Files and folders use
-/// the Material Icon Theme; `symbol` draws an SF Symbol the same size, for actions.
+/// A file's icon in lists, drawn in a fixed square so every row lines up. Files use the Material
+/// Icon Theme; `symbol` draws an SF Symbol the same size, for actions.
 struct FileIcon: View {
     private enum Source {
         case asset(String)
@@ -219,8 +219,8 @@ struct FileIcon: View {
         source = .symbol(symbol, tint)
     }
 
-    init(name: String, isFolder: Bool = false, size: CGFloat = 22) {
-        source = .asset(isFolder ? MaterialIcons.folder(name) : MaterialIcons.file(name))
+    init(name: String, size: CGFloat = 22) {
+        source = .asset(MaterialIcons.file(name))
         self.size = size
     }
 

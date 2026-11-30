@@ -13,6 +13,7 @@ import TreeSitterNginxEOF
 import TreeSitterZigEOF
 import TreeSitterClojureEOF
 import TreeSitterGitignoreEOF
+import TreeSitterSQLEOF
 import TreeSitterSwiftRunestone
 import TreeSitterObjectiveCRunestone
 import TreeSitterCRunestone
@@ -41,7 +42,6 @@ import TreeSitterMarkdownRunestone
 import TreeSitterMarkdownInlineRunestone
 import TreeSitterBashRunestone
 import TreeSitterFishRunestone
-import TreeSitterSQLRunestone
 import TreeSitterLuaRunestone
 import TreeSitterDiffRunestone
 import TreeSitterDartRunestone
@@ -157,7 +157,10 @@ enum Grammars {
         case "markdownInline": return .markdownInline
         case "bash": return .bash
         case "fish": return .fish
-        case "sql": return .sql
+        case "sql":
+            // The parse tables are a bundled resource (Tools/pack-grammar.py); without it, no highlighting.
+            guard let language = tree_sitter_sql() else { return nil }
+            return TreeSitterLanguage(language, highlightsQuery: query("sql"), foldsQuery: query("sql-folds"))
         case "lua": return .lua
         case "diff": return .diff
         case "dart": return .dart

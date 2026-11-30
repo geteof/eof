@@ -182,15 +182,16 @@ extension PreviewView.Coordinator {
     }
 }
 
-/// The Mermaid library (App/Resources/Mermaid, the npm package's dist/mermaid.min.js) and the
-/// small driver that applies it to the preview.
+/// The Mermaid library (App/Resources/Mermaid: the npm package's dist/mermaid.min.js, stored as raw
+/// DEFLATE by Tools/deflate.py to keep the app small) and the small driver that applies it to the preview.
 private enum Mermaid {
     /// A script world of the app's own: Markdown previews run no page scripts, and the page's
     /// content cannot reach the library.
     static let world = WKContentWorld.world(name: "EOFMermaid")
 
-    static let library: String? = Bundle.main.url(forResource: "mermaid.min", withExtension: "js")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    static let library: String? = Bundle.main.url(forResource: "mermaid.min.js", withExtension: "deflate")
+        .flatMap { try? NSData(contentsOf: $0).decompressed(using: .zlib) as Data }
+        .flatMap { String(data: $0, encoding: .utf8) }
 
     /// Replaces each `pre > code.language-mermaid` with its diagram. Diagrams are cached by source
     /// and theme, so typing elsewhere does not redraw them. A diagram that does not parse keeps
