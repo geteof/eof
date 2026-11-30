@@ -16,6 +16,12 @@ towards the installed size. This tool:
 The table layout is the same on the host and on iOS because the tables hold only fixed-width
 integers and structs of them (no pointers), and both are little-endian 64-bit.
 
+Check after packing: build a tiny program that parses files and prints ts_node_string() for the
+root node, once with the original parser.c and once with the packed one plus
+Grammars/Sources/EOFGrammarTables/tables.c, both against the tree-sitter revision Runestone pins.
+On a non-Apple host the loader reads $EOF_GRAMMAR_DIR/<name>.grammar already inflated (Python:
+zlib.decompress(data[8:], -15)). The outputs must be byte-identical.
+
 Usage: Tools/pack-grammar.py <grammar src dir with parser.c> <resource name> <target dir> [<cc>]
 The target dir may be the source dir (packs in place). Tools/vendor-languages.py and
 Tools/grammars.py call it for every grammar.
