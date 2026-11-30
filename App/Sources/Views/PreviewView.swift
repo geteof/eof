@@ -184,6 +184,11 @@ extension PreviewView.Coordinator {
 
 /// The Mermaid library (App/Resources/Mermaid: the npm package's dist/mermaid.min.js, stored as raw
 /// DEFLATE by Tools/deflate.py to keep the app small) and the small driver that applies it to the preview.
+#if DEBUG
+/// The Mermaid library's length once inflated, for the -grammarcheck launch argument.
+var debugMermaidLength: Int { Mermaid.library?.utf8.count ?? 0 }
+#endif
+
 private enum Mermaid {
     /// A script world of the app's own: Markdown previews run no page scripts, and the page's
     /// content cannot reach the library.

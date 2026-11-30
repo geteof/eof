@@ -95,6 +95,15 @@ enum Grammars {
         "nginx": "nginx", "zig": "zig", "clojure": "clojure", "clj": "clojure", "cljs": "clojure", "edn": "clojure", "gitignore": "gitignore",
     ]
 
+    #if DEBUG
+    /// Every grammar key, for the -grammarcheck launch argument.
+    static var allKeys: [String] {
+        Array(Set(keysByLanguageID.values).union(keysByExtension.values).union(aliases.values)).sorted()
+    }
+
+    static func check(_ key: String) -> Bool { cached(key) != nil }
+    #endif
+
     static func hasGrammar(for language: Language) -> Bool {
         keysByLanguageID[language.id] != nil
     }

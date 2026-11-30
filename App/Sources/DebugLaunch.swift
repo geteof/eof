@@ -15,6 +15,8 @@ import EOFCore
 ///     -selftest         drive the editor through its commands and write Documents/selftest.txt
 ///     -sidebar          show the sidebar once the files have loaded (the sidebar page when narrow)
 ///     -layoutreport     write window, safe-area and bar geometry to Documents/layout.txt
+///     -grammarcheck     load every grammar's packed tables and the Mermaid library, and write one
+///                       PASS/FAIL line each, with load times, to Documents/grammars.txt
 enum DebugLaunch {
     private static let arguments = ProcessInfo.processInfo.arguments
     private static var consumed = false
@@ -35,6 +37,7 @@ enum DebugLaunch {
     }
 
     static func open(in model: AppModel) {
+        if arguments.contains("-grammarcheck") { grammarCheck() }
         for path in values("-open") { model.open(resolve(path)) }
         // Loading is serial, so the split document arrives after the first pane has one.
         for path in values("-split") { model.open(resolve(path), pane: .secondary) }
@@ -69,6 +72,22 @@ enum DebugLaunch {
 }
 
 extension DebugLaunch {
+    static func grammarCheck() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var lines: [String] = []
+            for key in Grammars.allKeys {
+                let start = CFAbsoluteTimeGetCurrent()
+                let ok = Grammars.check(key)
+                lines.append(String(format: "%@ %@ %.1f ms", ok ? "PASS" : "FAIL", key, (CFAbsoluteTimeGetCurrent() - start) * 1000))
+            }
+            let start = CFAbsoluteTimeGetCurrent()
+            let length = debugMermaidLength
+            lines.append(String(format: "%@ mermaid %d bytes %.1f ms", length > 5_000_000 ? "PASS" : "FAIL", length, (CFAbsoluteTimeGetCurrent() - start) * 1000))
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("grammars.txt")
+            try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
     /// Exercises the editor commands the way menus and the keyboard bar call them, then writes one
     /// PASS/FAIL line per check. Everything is undone at the end.
     static func selfTest(_ document: EditorDocument) {
