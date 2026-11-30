@@ -1,4 +1,4 @@
 {
-  "en-US": "EOF 1.0.1 has the same features as 1.0.0. It goes with an updated App Store description; please keep testing as usual.",
-  "zh-Hans": "EOF 1.0.1 的功能与 1.0.0 相同，这一版配合更新后的 App Store 介绍发布，照常使用和反馈即可。"
+  "en-US": "EOF 1.0.2 test build: the app is much smaller (about 32 MB installed instead of about 106 MB). Syntax highlighting now loads each language's tables on first use. Please open files in the languages you use (for example Swift, Python, JavaScript, SQL, Kotlin, Markdown with a Mermaid diagram) and report any file that loses its colours or opens slowly.",
+  "zh-Hans": "EOF 1.0.2 测试版：安装包小了很多（安装后约 32 MB，原来约 106 MB）。语法高亮改为在第一次打开某种语言时再加载它的数据。请打开你常用语言的文件（比如 Swift、Python、JavaScript、SQL、Kotlin，以及带 Mermaid 流程图的 Markdown），如果有文件没有颜色或打开变慢，请告诉我们。"
 }
