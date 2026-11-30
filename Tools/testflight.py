@@ -105,9 +105,16 @@ def submit_for_review(client, build):
     if state in ("WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "BETA_APPROVED", "IN_BETA_TESTING"):
         print(f"already {state}; not submitting again")
         return
-    client.call("POST", "/betaAppReviewSubmissions", body={"data": {
-        "type": "betaAppReviewSubmissions",
-        "relationships": {"build": {"data": {"type": "builds", "id": build}}}}})
+    try:
+        client.call("POST", "/betaAppReviewSubmissions", body={"data": {
+            "type": "betaAppReviewSubmissions",
+            "relationships": {"build": {"data": {"type": "builds", "id": build}}}}})
+    except SystemExit as error:
+        # Apple reviews one build per version at a time; the newer build waits for the next submission.
+        if "already in beta review" in str(error):
+            print("not submitted: another build of this version is in Beta App Review; submit this one when it is done")
+            return
+        raise
     print("submitted for Beta App Review")
 
 
