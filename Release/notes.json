@@ -1,4 +1,4 @@
 {
-  "en-US": "EOF 1.0.2 test build: the app is much smaller (about 32 MB installed instead of about 106 MB). Syntax highlighting now loads each language's tables on first use. Please open files in the languages you use (for example Swift, Python, JavaScript, SQL, Kotlin, Markdown with a Mermaid diagram) and report any file that loses its colours or opens slowly.",
-  "zh-Hans": "EOF 1.0.2 测试版：安装包小了很多（安装后约 32 MB，原来约 106 MB）。语法高亮改为在第一次打开某种语言时再加载它的数据。请打开你常用语言的文件（比如 Swift、Python、JavaScript、SQL、Kotlin，以及带 Mermaid 流程图的 Markdown），如果有文件没有颜色或打开变慢，请告诉我们。"
+  "en-US": "EOF 1.0.2. The app is much smaller: about 32 MB installed instead of about 106 MB, with the same languages and features. Syntax highlighting data for each language now loads the first time you open a file in it. Please open files in the languages you use and report any that lose their colours.",
+  "zh-Hans": "EOF 1.0.2。安装包小了很多：安装后约 32 MB，原来约 106 MB，支持的语言和功能都不变。每种语言的语法高亮数据改为在第一次打开该语言的文件时加载。请打开你常用语言的文件看看，如果有文件没有颜色，请告诉我们。"
 }
