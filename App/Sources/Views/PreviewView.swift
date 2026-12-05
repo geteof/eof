@@ -80,15 +80,19 @@ struct PreviewView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            // Links open in the browser instead of replacing the preview.
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-                if url.scheme == "http" || url.scheme == "https" || url.scheme == "mailto" {
-                    UIApplication.shared.open(url)
-                }
+            // Keep previews confined to local document content; tapped links hand off to Safari.
+            switch PreviewNavigationPolicy.decide(
+                url: navigationAction.request.url,
+                isLinkActivated: navigationAction.navigationType == .linkActivated
+            ) {
+            case .allow:
+                decisionHandler(.allow)
+            case .cancel:
                 decisionHandler(.cancel)
-                return
+            case .openExternally(let url):
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
             }
-            decisionHandler(.allow)
         }
 
         private func render() {

@@ -421,4 +421,44 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(MarkdownHTML.safeURL("data:image/svg+xml,<svg onload=alert(1)>"), "#")
         XCTAssertEqual(MarkdownHTML.safeURL(" vbscript:x"), "#")
     }
+
+    func testPreviewNavigationPolicyBlocksInAppWebBrowsing() {
+        let https = URL(string: "https://example.com/page")!
+        let http = URL(string: "http://example.com")!
+        let mailto = URL(string: "mailto:hi@example.com")!
+        let file = URL(string: "file:///etc/passwd")!
+        let js = URL(string: "javascript:alert(1)")!
+        let blank = URL(string: "about:blank")!
+        let blankAnchor = URL(string: "about:blank#heading")!
+        let blankEmptyAnchor = URL(string: "about:blank#")!
+        let srcdoc = URL(string: "about:srcdoc")!
+        let dataURL = URL(string: "data:text/html,<p>local</p>")!
+        let blobURL = URL(string: "blob:null/1234")!
+
+        // Local document renders are allowed.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: nil, isLinkActivated: false), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: blank, isLinkActivated: false), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: srcdoc, isLinkActivated: false), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: dataURL, isLinkActivated: false), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: blobURL, isLinkActivated: false), .allow)
+
+        // Non-link external navigations (meta refresh, iframes, script redirects, forms) are cancelled.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: https, isLinkActivated: false), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: http, isLinkActivated: false), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: file, isLinkActivated: false), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: js, isLinkActivated: false), .cancel)
+
+        // Tapped web/mail links open externally instead of navigating inside the preview.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: https, isLinkActivated: true), .openExternally(https))
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: http, isLinkActivated: true), .openExternally(http))
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: mailto, isLinkActivated: true), .openExternally(mailto))
+
+        // In-document anchors still work; empty anchors and unsafe schemes are cancelled.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: blankAnchor, isLinkActivated: true), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: blankEmptyAnchor, isLinkActivated: true), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: blank, isLinkActivated: true), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: file, isLinkActivated: true), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: js, isLinkActivated: true), .cancel)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: nil, isLinkActivated: true), .cancel)
+    }
 }
