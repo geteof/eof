@@ -214,13 +214,13 @@ struct EditorScreen: View {
     private func content(sideBySide: Bool) -> some View {
         if document.isBinary {
             if let url = document.url, !showHex, url.pathExtension.lowercased() == "pdf" {
-                PDFPreview(url: url) { [bars, settings] report in
+                PDFPreview(url: url, onScroll: { [bars, settings] report in
                     guard settings.hideBarsOnScroll else { return }
                     bars.scrolled(report)
-                }
+                }, onTap: { [bars] in bars.toggle() })
                 .id(url)
             } else if let url = document.url, !showHex, FileKind.canPreview(url) {
-                QuickLookView(url: url)
+                QuickLookView(url: url, onTap: { [bars] in bars.toggle() })
                     .id(url)
             } else if let data = document.binary {
                 HexView(data: data)
@@ -272,10 +272,16 @@ struct EditorScreen: View {
                 .background(.bar)
                 Divider()
             }
-            PreviewView(document: document, allowsJavaScript: previewAllowsJavaScript) { [bars, settings] report in
-                guard settings.hideBarsOnScroll else { return }
-                bars.scrolled(report)
-            }
+            PreviewView(
+                document: document,
+                allowsJavaScript: previewAllowsJavaScript,
+                onScroll: { [bars, settings] report in
+                    guard settings.hideBarsOnScroll else { return }
+                    bars.scrolled(report)
+                },
+                // A page whose scripts run uses taps itself (buttons, drawing), so a tap is left to it.
+                onTap: previewAllowsJavaScript && !isMarkdown ? nil : { [bars] in bars.toggle() }
+            )
         }
     }
 
@@ -551,6 +557,14 @@ struct EditorScreen: View {
                 } label: {
                     Label("Print…", systemImage: "printer")
                 }
+            }
+        }
+        Section {
+            // Leaves with a tap on a preview or picture, a pull down, or scrolling back to the top.
+            Button {
+                bars.toggle()
+            } label: {
+                Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
             }
         }
         Section {

@@ -1087,6 +1087,16 @@
         }
       }
     },
+    "Full Screen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏阅读"
+          }
+        }
+      }
+    },
     "Get Info": {
       "localizations": {
         "zh-Hans": {

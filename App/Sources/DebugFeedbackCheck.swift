@@ -168,6 +168,28 @@ enum FeedbackCheck {
         }
         check("shortContentNoFlicker", changes <= 2, "changes=\(changes)")
 
+        // Content that does not scroll: a pull up hides the bars, a pull down shows them, and the
+        // scrolling and bounce in between change nothing.
+        let tiny = BarVisibility()
+        func tinyReport(_ offset: CGFloat, drag: CGFloat? = nil) -> ScrollReport {
+            var r = report(offset: offset, bottom: 0, content: 300)
+            r.dragTranslation = drag
+            return r
+        }
+        tiny.scrolled(tinyReport(30))
+        tiny.scrolled(tinyReport(60, drag: -60))
+        check("shortPullUpHides", tiny.hidden)
+        for offset in [CGFloat(40), 10, 0, -5, 0] { tiny.scrolled(tinyReport(offset)) }
+        check("shortStaysHiddenThroughBounce", tiny.hidden)
+        tiny.scrolled(tinyReport(-20, drag: 15))
+        check("shortSmallPullIgnored", tiny.hidden)
+        tiny.scrolled(tinyReport(-50, drag: 70))
+        check("shortPullDownShows", !tiny.hidden)
+        tiny.toggle()
+        check("toggleHides", tiny.hidden)
+        tiny.toggle()
+        check("toggleShows", !tiny.hidden)
+
         // Long enough content: hiding moves the end up; staying near the end must not bring the bars back.
         let long = BarVisibility()
         for offset in stride(from: CGFloat(0), through: 780, by: 20) {

@@ -361,6 +361,10 @@ final class EditorController: NSObject, TextViewDelegate, UIScrollViewDelegate, 
         onScroll?(ScrollReport(scrollView))
     }
 
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        onScroll?(ScrollReport.dragEnded(scrollView))
+    }
+
     func textViewDidBeginEditing(_ textView: TextView) {
         onFocus?()
     }

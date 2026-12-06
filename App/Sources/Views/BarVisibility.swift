@@ -9,6 +9,15 @@ struct ScrollReport {
     /// The user is dragging or the content is still moving from a drag.
     var userDriven: Bool
     var contentHeight: CGFloat
+    /// Set when the user lifts their finger: how far it moved down (positive) or up since the drag began.
+    var dragTranslation: CGFloat?
+
+    /// The report for the end of a drag.
+    static func dragEnded(_ scrollView: UIScrollView) -> ScrollReport {
+        var report = ScrollReport(scrollView)
+        report.dragTranslation = scrollView.panGestureRecognizer.translation(in: scrollView.superview).y
+        return report
+    }
 
     init(_ scrollView: UIScrollView) {
         offset = scrollView.contentOffset.y
@@ -22,6 +31,11 @@ struct ScrollReport {
 /// Hides a screen's bars while the user scrolls down through content and shows them again on
 /// scrolling up or reaching the top, as Safari does. Only scrolling the user drives counts:
 /// typing and jumping to a line also move the content, and must not hide anything.
+///
+/// Content too short to scroll the bars away changes them only on a deliberate drag: up hides,
+/// down shows, decided when the finger lifts. Nothing else changes them there, so the taller view
+/// and the bounce that follow cannot bring them back. A tap, where the screen offers one, and the
+/// Full Screen command toggle them for any content.
 final class BarVisibility: ObservableObject {
     @Published private(set) var hidden = false
     private var anchor: CGFloat = 0
@@ -35,6 +49,10 @@ final class BarVisibility: ObservableObject {
     /// Content that turned out too short to keep the bars hidden. They do not hide again until
     /// the content grows, or they would hide and come back on every scroll.
     private var tooShortHeight: CGFloat?
+    /// The content does not scroll far enough for scrolling to change the bars.
+    private var isShort = false
+    /// How far a drag on short content must travel to hide or show the bars.
+    private let dragToToggle: CGFloat = 40
 
     func scrolled(_ report: ScrollReport) {
         let top = report.top
@@ -46,16 +64,21 @@ final class BarVisibility: ObservableObject {
         #endif
         let room = report.bottom - top
         // Showing the bars shortens the view, and with it the editor's overscroll, so the content
-        // height wobbles a little; only clearly longer content (more text) may hide them again.
+        // height wobbles a little; only clearly longer content (more text) leaves short mode.
         if let tooShortHeight, report.contentHeight > tooShortHeight + 120 { self.tooShortHeight = nil }
         if hidden, room < roomToStayHidden {
             tooShortHeight = report.contentHeight
         }
-        if room < (hidden ? roomToStayHidden : roomToHide) || tooShortHeight != nil {
-            reveal()
+        isShort = room < (hidden ? roomToStayHidden : roomToHide) || tooShortHeight != nil
+        if isShort {
+            if let drag = report.dragTranslation {
+                if drag < -dragToToggle { set(true) } else if drag > dragToToggle { reveal() }
+            }
             anchor = offset
             return
         }
+        // On longer content the scrolling itself decides; the end of a drag adds nothing.
+        guard report.dragTranslation == nil else { return }
         if offset <= top + 4 {
             reveal()
             anchor = offset
@@ -76,6 +99,11 @@ final class BarVisibility: ObservableObject {
             if offset < anchor { anchor = offset }
             if offset - anchor > threshold { set(true); anchor = offset }
         }
+    }
+
+    /// Hides the bars, or brings them back: a tap on a preview or image, or the Full Screen command.
+    func toggle() {
+        if hidden { reveal() } else { set(true) }
     }
 
     func reveal() {
@@ -107,6 +135,36 @@ final class BarVisibility: ObservableObject {
         BarVisibility.log.append("\(value ? "hide" : "show") after \(lastScroll)")
         #endif
         withAnimation(.easeInOut(duration: 0.22)) { hidden = value }
+    }
+}
+
+/// A single tap that toggles the bars on a preview, PDF or picture. It works alongside the view's
+/// own gestures, and waits for their double taps (zoom) to fail first.
+final class BarTap: NSObject, UIGestureRecognizerDelegate {
+    var action: (() -> Void)?
+    private let recognizer = UITapGestureRecognizer()
+
+    func attach(to view: UIView) {
+        recognizer.addTarget(self, action: #selector(tapped))
+        recognizer.delegate = self
+        recognizer.cancelsTouchesInView = false
+        view.addGestureRecognizer(recognizer)
+        for double in BarTap.doubleTaps(in: view) where double !== recognizer {
+            recognizer.require(toFail: double)
+        }
+    }
+
+    @objc private func tapped() {
+        action?()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    private static func doubleTaps(in view: UIView) -> [UITapGestureRecognizer] {
+        let own = (view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }.filter { $0.numberOfTapsRequired == 2 }
+        return own + view.subviews.flatMap(doubleTaps(in:))
     }
 }
 

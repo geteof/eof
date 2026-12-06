@@ -11,6 +11,8 @@ struct PreviewView: UIViewRepresentable {
     let allowsJavaScript: Bool
     /// Reports scrolling, like the editor does, so the bars can hide.
     var onScroll: ((ScrollReport) -> Void)?
+    /// A tap on the page.
+    var onTap: (() -> Void)?
 
     final class Container: UIView {
         weak var controller: PreviewController?
@@ -33,6 +35,7 @@ struct PreviewView: UIViewRepresentable {
         let controller = document.preview(allowingJavaScript: allowsJavaScript)
         if container.controller !== controller || controller.webView.superview !== container { attach(to: container) }
         controller.onScroll = onScroll
+        controller.onTap = onTap
     }
 
     private func attach(to container: Container) {
@@ -40,6 +43,7 @@ struct PreviewView: UIViewRepresentable {
         let controller = document.preview(allowingJavaScript: allowsJavaScript)
         controller.webView.removeFromSuperview()
         controller.onScroll = onScroll
+        controller.onTap = onTap
         container.controller = controller
         container.addSubview(controller.webView)
         container.setNeedsLayout()
@@ -113,6 +117,11 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
     let webView: WKWebView
     let allowsJavaScript: Bool
     var onScroll: ((ScrollReport) -> Void)?
+    /// A tap on the page; nil when taps belong to the page's own scripts.
+    var onTap: (() -> Void)? {
+        didSet { barTap.action = onTap }
+    }
+    private let barTap = BarTap()
 
     private var subscription: AnyCancellable?
     private weak var document: EditorDocument?
@@ -137,6 +146,9 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
         webView.scrollView.backgroundColor = .systemBackground
         webView.navigationDelegate = self
         webView.scrollView.delegate = self
+        // A short page can still be pulled up or down, to hide or show the bars.
+        webView.scrollView.alwaysBounceVertical = true
+        barTap.attach(to: webView)
         if isMarkdown {
             webView.loadHTMLString(PreviewView.markdownShell, baseURL: nil)
         } else {
@@ -154,6 +166,10 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         onScroll?(ScrollReport(scrollView))
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        onScroll?(ScrollReport.dragEnded(scrollView))
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
