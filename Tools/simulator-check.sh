@@ -1,0 +1,52 @@
+#!/bin/bash
+# Installs a Debug build on a simulator, runs the Debug launch checks (App/Sources/DebugFeedbackCheck.swift,
+# App/Sources/DebugLaunch.swift) and saves their reports and screenshots.
+# Usage: Tools/simulator-check.sh <derived data> <output folder>
+set -u
+dd="$1"
+out="$2"
+mkdir -p "$out"
+app=$(find "$dd/Build/Products" -maxdepth 2 -name EOF.app | head -1)
+bid=moe.luoling.eof
+
+udid=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = [d for runtime, list in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in list]
+phones = [d for d in devices if d["name"].startswith("iPhone") and "Pro" in d["name"] and "Max" not in d["name"]] or [d for d in devices if d["name"].startswith("iPhone")]
+print(phones[-1]["udid"])')
+xcrun simctl list devices | grep "$udid" | tee "$out/device.txt"
+xcrun simctl boot "$udid"
+xcrun simctl bootstatus "$udid" -b > /dev/null
+xcrun simctl install "$udid" "$app"
+docs="$(xcrun simctl get_app_container "$udid" "$bid" data)/Documents"
+mkdir -p "$docs"
+cp -R Samples/* "$docs/"
+
+run() { # name, seconds, arguments…
+  local name="$1" wait="$2"
+  shift 2
+  xcrun simctl terminate "$udid" "$bid" 2> /dev/null
+  xcrun simctl launch "$udid" "$bid" "$@" > /dev/null
+  sleep "$wait"
+  xcrun simctl io "$udid" screenshot "$out/$name.png" > /dev/null 2>&1
+}
+
+xcrun simctl ui "$udid" appearance light
+run 01-feedbackcheck 30 -open life/life.html -feedbackcheck
+cp "$docs/feedback.txt" "$out/" 2> /dev/null
+run 02-restore-early 1.5 -restorecheck
+sleep 14
+xcrun simctl io "$udid" screenshot "$out/03-restore-done.png" > /dev/null 2>&1
+cp "$docs/restore.txt" "$out/" 2> /dev/null
+run 04-script-prompt 8 -open life/life.html -preview
+run 05-settings-light 8 -settings
+xcrun simctl ui "$udid" appearance dark
+run 06-settings-dark 8 -settings
+xcrun simctl ui "$udid" appearance light
+run 07-close-prompt 8 -closeprompt
+run 08-short-file 6 -open project/src/app.js -selftest
+cp "$docs/selftest.txt" "$out/" 2> /dev/null
+xcrun simctl terminate "$udid" "$bid" 2> /dev/null
+
+for f in "$out"/*.txt; do echo "== $f"; cat "$f"; echo; done
+grep -q "RESULT ALL PASSED" "$out/feedback.txt" && grep -q "RESULT ALL PASSED" "$out/restore.txt"
