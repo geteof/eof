@@ -1,4 +1,4 @@
 {
-  "en-US": "EOF 1.0.3. HTML and Markdown previews now stay confined to local document content—automatic redirects, embedded web frames, and script navigations to external sites are blocked, while tapped links still open in Safari.",
-  "zh-Hans": "EOF 1.0.3。HTML 与 Markdown 预览现在仅限于本地文档内容：自动跳转、外站内嵌页面及脚本跳转外部网站均会被拦截，点击链接仍正常在 Safari 中打开。"
+  "en-US": "EOF 1.0.3 (31). Please try: each window now keeps its own tabs, so dragging a tab to another window moves only that file. In split view, tapping a tab opens it in the pane you are working in. HTML previews with scripts ask before running them (Run Once, Always Allow, Don't Run), and each file keeps its own preview and scroll position. Closing an unsaved file offers Save, Don't Save and Cancel. Many open files restore at launch without freezing, with a progress bar. The bars no longer flicker on short files. Settings has a live preview of both themes, line numbers, indentation and more.",
+  "zh-Hans": "EOF 1.0.3 (31)。请重点试用：每个窗口有自己的标签，把标签拖到另一个窗口只会移动这一个文件；分屏时点标签会在你正在操作的一侧打开。含脚本的 HTML 预览会先询问（运行一次、始终允许、不运行），每个文件各自保留预览和滚动位置。关闭未保存的文件时可选择保存、不保存或取消。打开文件很多时，启动恢复不再卡住，并显示进度条。短文件滚动时上下栏不再闪烁。设置页新增实时预览，可同时查看浅色和深色主题、行号、缩进等效果。"
 }
