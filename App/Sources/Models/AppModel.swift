@@ -106,23 +106,20 @@ final class AppModel: ObservableObject {
         window.documentIDs.append(id)
     }
 
-    /// Takes a document out of a window's tabs. A pane that showed it shows a neighbouring tab.
+    /// Takes a document out of a window's tabs. A window that showed it shows a neighbouring tab.
     private func detach(_ id: EditorDocument.ID, from window: WindowState) {
         let index = window.documentIDs.firstIndex(of: id)
-        let wasPrimary = window.primaryID == id
-        window.release(id)
         if let index { window.documentIDs.remove(at: index) }
-        if wasPrimary, window.primaryID == nil {
+        if window.primaryID == id {
             let ids = window.documentIDs
             let split = min(index ?? ids.count, ids.count)
-            let candidates = Array(ids[split...]) + ids[..<split].reversed()
-            window.primaryID = candidates.first { window.pane(showing: $0) == nil }
+            window.primaryID = (Array(ids[split...]) + ids[..<split].reversed()).first
         }
         if window.primaryID == nil { window.compactColumn = .sidebar }
     }
 
     func isVisible(_ id: EditorDocument.ID) -> Bool {
-        windows.contains { $0.pane(showing: id) != nil }
+        windows.contains { $0.shows(id) }
     }
 
     private init() {
@@ -134,11 +131,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - Documents
 
-    /// Shows the document in a window's pane: the given ones, or where the user last worked. A
-    /// document already shown in that window is focused there, or swapped when another pane is
-    /// asked for; one that belongs to another window moves here on its own, and that window
-    /// keeps its other tabs.
-    func activate(_ document: EditorDocument, in window: WindowState? = nil, pane: EditorPane? = nil) {
+    /// Shows the document in a window: the given one, or where the user last worked. One that
+    /// belongs to another window moves here on its own, and that window keeps its other tabs.
+    func activate(_ document: EditorDocument, in window: WindowState? = nil) {
         guard let window = window ?? focusedWindow ?? windows.first else { return }
         focusedWindow = window
         let id = document.id
@@ -146,41 +141,9 @@ final class AppModel: ObservableObject {
             detach(id, from: other)
         }
         if !window.documentIDs.contains(id) { window.documentIDs.append(id) }
-        var target = pane ?? window.focusedPane
-        if target == .secondary, window.primaryID == nil || (!window.isSplit && pane == nil) { target = .primary }
-        if let current = window.pane(showing: id) {
-            if current != target, pane != nil {
-                let other = window.documentID(in: target)
-                if current == .primary, other == nil {
-                    // Moving the first pane's document aside needs something to take its place.
-                    guard let replacement = splitCandidate(for: window, excluding: id) else { return }
-                    window.primaryID = replacement.id
-                } else {
-                    window.set(other, in: current)
-                }
-                window.set(id, in: target)
-            } else {
-                target = current
-            }
-        } else {
-            window.set(id, in: target)
-        }
-        window.focusedPane = target
+        window.primaryID = id
         window.compactColumn = .detail
         document.checkForExternalChange()
-    }
-
-    /// A document to put in a second pane: the next one in the window's tab order that it does not show.
-    func splitCandidate(for window: WindowState, excluding excluded: EditorDocument.ID? = nil) -> EditorDocument? {
-        let tabs = documents(in: window)
-        let start = tabs.firstIndex { $0.id == window.primaryID } ?? -1
-        let ordered = tabs.indices.map { tabs[($0 + start + 1) % tabs.count] }
-        return ordered.first { $0.id != excluded && !isVisible($0.id) }
-    }
-
-    func closeSplit(in window: WindowState) {
-        window.secondaryID = nil
-        window.focusedPane = .primary
     }
 
     @discardableResult
@@ -198,12 +161,12 @@ final class AppModel: ObservableObject {
     }
 
     /// Opens a file, or switches to it when it is already open. `selecting` moves the caret afterwards.
-    func open(_ url: URL, selecting range: NSRange? = nil, activate shouldActivate: Bool = true, in window: WindowState? = nil, pane: EditorPane? = nil) {
+    func open(_ url: URL, selecting range: NSRange? = nil, activate shouldActivate: Bool = true, in window: WindowState? = nil) {
         let target = url.standardizedFileURL
         // Remember where the request came from: loading finishes later.
         let destination = window ?? focusedWindow
         if let existing = documents.first(where: { $0.url?.standardizedFileURL == target }) {
-            if shouldActivate { activate(existing, in: destination, pane: pane) }
+            if shouldActivate { activate(existing, in: destination) }
             if let range { DispatchQueue.main.async { existing.controller.select(range, focus: false) } }
             return
         }
@@ -233,7 +196,7 @@ final class AppModel: ObservableObject {
                     document.bookmark = bookmark
                     self.documents.append(document)
                     if shouldActivate {
-                        self.activate(document, in: destination, pane: pane)
+                        self.activate(document, in: destination)
                     } else {
                         self.add(document.id, to: destination)
                     }
@@ -277,7 +240,7 @@ final class AppModel: ObservableObject {
         if document.isUntitled { document.discardDraft() }
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
         documents.remove(at: index)
-        for window in windows where window.documentIDs.contains(document.id) || window.pane(showing: document.id) != nil {
+        for window in windows where window.documentIDs.contains(document.id) || window.shows(document.id) {
             detach(document.id, from: window)
         }
         scheduleSessionSave()
@@ -531,5 +494,5 @@ struct LoadProgress: Equatable {
 /// Actions that menus and keyboard shortcuts send to the visible editor.
 enum EditorCommand {
     case find, replace, goToLine, togglePreview, save, saveAs, outline
-    case openFile, closeDocument, toggleSplit
+    case openFile, closeDocument
 }

@@ -197,11 +197,6 @@ private struct ThemePreview: View {
                     .background(Color(uiColor: theme.background), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.5)))
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    // The last line is short, so the controls sit beside it without covering code.
-                    .overlay(alignment: .bottomTrailing) {
-                        controls(theme)
-                            .padding(6)
-                    }
                     .environment(\.colorScheme, theme.isDark ? .dark : .light)
             }
         }
@@ -251,16 +246,24 @@ private struct ThemePreview: View {
         let gutterWidth = ("8" as NSString).size(withAttributes: [.font: font]).width + 2
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Self.lines.indices, id: \.self) { index in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if settings.showLineNumbers {
-                        Text(verbatim: "\(index + 1)")
-                            .font(Font(font as CTFont))
-                            .foregroundStyle(Color(uiColor: theme.gutterForeground))
-                            .frame(width: gutterWidth, alignment: .trailing)
+                HStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        if settings.showLineNumbers {
+                            Text(verbatim: "\(index + 1)")
+                                .font(Font(font as CTFont))
+                                .foregroundStyle(Color(uiColor: theme.gutterForeground))
+                                .frame(width: gutterWidth, alignment: .trailing)
+                        }
+                        line(Self.lines[index], theme: theme, font: font)
+                            .lineLimit(settings.wrapLines ? nil : 1)
+                            .fixedSize(horizontal: !settings.wrapLines, vertical: true)
                     }
-                    line(Self.lines[index], theme: theme, font: font)
-                        .lineLimit(settings.wrapLines ? nil : 1)
-                        .fixedSize(horizontal: !settings.wrapLines, vertical: true)
+                    // The last line is a lone brace: the controls share its row and cover no code.
+                    if index == Self.lines.count - 1 {
+                        Spacer(minLength: 0)
+                        controls(theme)
+                            .padding(.trailing, -4)
+                    }
                 }
                 .padding(.vertical, rowPadding)
                 .padding(.horizontal, 10)

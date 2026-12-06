@@ -122,23 +122,16 @@ enum FeedbackCheck {
         check("tabsInWindow", a.documentIDs == [t1.id, t2.id, t3.id] && b.documentIDs.isEmpty, "\(a.documentIDs.count) \(b.documentIDs.count)")
 
         // Dragging one tab to another window moves that one only.
-        model.activate(t2, in: b, pane: .primary)
+        model.activate(t2, in: b)
         check("dragMovesOne", a.documentIDs == [t1.id, t3.id] && b.documentIDs == [t2.id], "a=\(a.documentIDs.count) b=\(b.documentIDs.count)")
         check("sourceKeepsShowing", a.primaryID != nil && a.primaryID != t2.id && b.primaryID == t2.id)
 
-        // Split: tapping the other pane's tab focuses it there; a new one goes to the focused pane.
-        model.activate(t1, in: a, pane: .primary)
-        model.activate(t3, in: a, pane: .secondary)
-        check("splitOpened", a.primaryID == t1.id && a.secondaryID == t3.id)
+        // Tapping a tab shows it; closing the shown document shows its neighbour.
         model.activate(t1, in: a)
-        check("tapOtherPaneFocuses", a.primaryID == t1.id && a.secondaryID == t3.id && a.focusedPane == .primary)
-        a.focusedPane = .secondary
-        let t4 = model.newDocument(text: "four", name: "T4", in: a)
-        check("tapOpensInFocusedPane", a.primaryID == t1.id && a.secondaryID == t4.id, "p=\(a.primaryID == t1.id) s=\(a.secondaryID == t4.id)")
-
-        // Closing the first pane's document: the second takes over.
+        check("tapShowsTab", a.primaryID == t1.id)
         model.close(t1)
-        check("closeKeepsOtherPane", a.primaryID == t4.id && !a.documentIDs.contains(t1.id))
+        check("closeShowsNeighbour", a.primaryID == t3.id && !a.documentIDs.contains(t1.id))
+        let t4 = model.newDocument(text: "four", name: "T4", in: a)
 
         let draft = model.newDocument(text: "unsaved words", name: "Draft", in: a)
         check("closeAsksForNewFile", model.closingLosesWork(draft))

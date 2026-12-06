@@ -11,7 +11,6 @@ import EOFCore
 ///     -sheet <name>     outline | statistics | compare | language
 ///     -line <n>         put the caret on this line
 ///     -readonly         open in read-only mode
-///     -split <path>     open a file in the second pane
 ///     -selftest         drive the editor through its commands and write Documents/selftest.txt
 ///     -sidebar          show the sidebar once the files have loaded (the sidebar page when narrow)
 ///     -layoutreport     write window, safe-area and bar geometry to Documents/layout.txt
@@ -39,8 +38,6 @@ enum DebugLaunch {
     static func open(in model: AppModel) {
         if arguments.contains("-grammarcheck") { grammarCheck() }
         for path in values("-open") { model.open(resolve(path)) }
-        // Loading is serial, so the split document arrives after the first pane has one.
-        for path in values("-split") { model.open(resolve(path), pane: .secondary) }
     }
 
     static func apply(to document: EditorDocument, showFind: inout Bool, findWithReplace: inout Bool, viewMode: inout ViewMode, sheet: inout EditorSheet?) {

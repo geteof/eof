@@ -384,16 +384,6 @@
         }
       }
     },
-    "Close Split": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭分栏"
-          }
-        }
-      }
-    },
     "Compare": {
       "localizations": {
         "zh-Hans": {
@@ -1867,16 +1857,6 @@
         }
       }
     },
-    "Open in Split": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在分栏中打开"
-          }
-        }
-      }
-    },
     "Opening %@…": {
       "localizations": {
         "zh-Hans": {
@@ -2397,16 +2377,6 @@
         }
       }
     },
-    "Show in This Pane": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此分栏显示"
-          }
-        }
-      }
-    },
     "Side by Side": {
       "localizations": {
         "zh-Hans": {
@@ -2513,26 +2483,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "空格：%lld"
-          }
-        }
-      }
-    },
-    "Split Divider": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "分栏分隔条"
-          }
-        }
-      }
-    },
-    "Split Editor": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拆分编辑器"
           }
         }
       }

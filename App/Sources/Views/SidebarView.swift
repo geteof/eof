@@ -19,11 +19,11 @@ struct SidebarView: View {
         return model.recents.filter { seen.insert($0.key).inserted }
     }
 
-    /// The system draws the selection: the document in the pane that has focus. In a narrow
+    /// The system draws the selection: the document on screen. In a narrow
     /// window the sidebar is a page of its own, so nothing stays selected and every tap opens.
     private var selection: Binding<EditorDocument.ID?> {
         Binding(
-            get: { isNarrow ? nil : window.documentID(in: window.focusedPane) ?? window.primaryID },
+            get: { isNarrow ? nil : window.primaryID },
             set: { id in
                 if let document = model.document(id) { model.activate(document, in: window) }
             }
@@ -185,13 +185,6 @@ private struct OpenDocumentRow: View {
                 ShareLink(item: url)
             }
             Divider()
-            if window.pane(showing: document.id) == nil, window.primaryID != nil {
-                Button {
-                    model.activate(document, in: window, pane: .secondary)
-                } label: {
-                    Label("Open in Split", systemImage: "rectangle.split.2x1")
-                }
-            }
             if UIApplication.shared.supportsMultipleScenes {
                 Button {
                     openWindow(id: EOFApp.windowID, value: document.id)

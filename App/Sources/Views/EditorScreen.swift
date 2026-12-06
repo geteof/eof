@@ -26,8 +26,6 @@ enum EditorSheet: String, Identifiable {
 
 struct EditorScreen: View {
     @ObservedObject var document: EditorDocument
-    /// The first pane uses the window's navigation bar; the second draws its own header.
-    var pane: EditorPane = .primary
     let startImport: () -> Void
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var window: WindowState
@@ -85,12 +83,7 @@ struct EditorScreen: View {
         GeometryReader { proxy in
             let sideBySide = proxy.size.width >= 700
             VStack(spacing: 0) {
-                if pane == .secondary {
-                    if !bars.hidden {
-                        secondaryHeader
-                        Divider()
-                    }
-                } else if window.documentIDs.count > 1, !bars.hidden {
+                if window.documentIDs.count > 1, !bars.hidden {
                     TabStrip()
                         .transition(.move(edge: .top).combined(with: .opacity))
                     Divider()
@@ -114,24 +107,21 @@ struct EditorScreen: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // A thin line marks the pane that menu commands and the keyboard go to.
-            .overlay(alignment: .top) {
-                if window.isSplit, window.focusedPane == pane {
-                    Rectangle()
-                        .fill(.tint)
-                        .frame(height: 2)
-                }
-            }
         }
         // With the bars away, the text runs under the clock and down to the screen's bottom edge,
-        // as a page does in Safari. Only for a window showing one pane.
-        .ignoresSafeArea(.container, edges: bars.hidden && !window.isSplit ? [.top, .bottom] : [])
-        .modifier(PaneChrome(isPrimary: pane == .primary, title: document.name, titleMenu: titleMenu, toolbar: toolbarButtons))
-        .toolbar(pane == .primary && bars.hidden ? .hidden : .automatic, for: .navigationBar)
+        // as a page does in Safari.
+        .ignoresSafeArea(.container, edges: bars.hidden ? [.top, .bottom] : [])
+        .navigationTitle(document.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu { titleMenu }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) { toolbarButtons }
+        }
+        .toolbar(bars.hidden ? .hidden : .automatic, for: .navigationBar)
         // The clock and signal go with the bars. The window's root applies it: set inside the
         // split view, the status bar preference never reaches the system.
-        .onChange(of: bars.hidden) { _, hidden in if pane == .primary { window.setBarsHidden(hidden, by: document.id) } }
-        .onAppear { if pane == .primary { window.setBarsHidden(bars.hidden, by: document.id) } }
+        .onChange(of: bars.hidden) { _, hidden in window.setBarsHidden(hidden, by: document.id) }
+        .onAppear { window.setBarsHidden(bars.hidden, by: document.id) }
         .onDisappear { window.releaseBars(by: document.id) }
         .onChange(of: showFind) { _, shown in if shown { bars.reveal() } }
         .onChange(of: settings.hideBarsOnScroll) { _, on in if !on { bars.reveal() } }
@@ -189,7 +179,7 @@ struct EditorScreen: View {
             }
         }
         .onReceive(window.commands) { command in
-            if !window.isSplit || window.focusedPane == pane { handle(command) }
+            handle(command)
         }
         .onAppear {
             checkScripts()
@@ -311,11 +301,9 @@ struct EditorScreen: View {
         // Weak, so a closed window is not kept alive by a document it once showed.
         let ownWindow = window
         let ownModel = model
-        let ownPane = pane
         document.controller.onFocus = { [weak ownWindow, weak ownModel] in
             guard let ownWindow else { return }
             ownModel?.focusedWindow = ownWindow
-            ownWindow.focusedPane = ownPane
         }
     }
 
@@ -331,8 +319,8 @@ struct EditorScreen: View {
 
     // MARK: - Toolbar
 
-    /// The find and more buttons: in the navigation bar for the first pane, in the header for
-    /// the second. Source, preview and side by side are switched in the status bar.
+    /// The find and more buttons in the navigation bar. Source, preview and side by side are
+    /// switched in the status bar.
     @ViewBuilder
     private var toolbarButtons: some View {
             if !document.isBinary, !findInStatusBar {
@@ -354,48 +342,6 @@ struct EditorScreen: View {
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
-    }
-
-    /// The second pane's own bar: its document (a menu to switch), its buttons, and close.
-    private var secondaryHeader: some View {
-        HStack(spacing: 14) {
-            Menu {
-                let others = model.documents(in: window).filter { $0.id != document.id && $0.id != window.primaryID }
-                if !others.isEmpty {
-                    Section("Show in This Pane") {
-                        ForEach(others) { other in
-                            Button(other.name) { model.activate(other, in: window, pane: .secondary) }
-                        }
-                    }
-                }
-                titleMenu
-            } label: {
-                HStack(spacing: 4) {
-                    Text(verbatim: document.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                }
-                .foregroundStyle(.primary)
-            }
-            Spacer(minLength: 4)
-            toolbarButtons
-                .labelStyle(.iconOnly)
-            Button {
-                model.closeSplit(in: window)
-            } label: {
-                Label("Close Split", systemImage: "xmark")
-                    .labelStyle(.iconOnly)
-                    .font(.footnote.weight(.semibold))
-            }
-        }
-        .imageScale(.medium)
-        .padding(.horizontal, 14)
-        .frame(height: 40)
-        .background(.bar)
-
     }
 
     @ViewBuilder
@@ -580,23 +526,6 @@ struct EditorScreen: View {
             }
         }
         Section {
-            if window.isSplit {
-                Button {
-                    model.closeSplit(in: window)
-                } label: {
-                    Label("Close Split", systemImage: "rectangle")
-                }
-            } else {
-                let others = model.documents(in: window).filter { $0.id != document.id && !model.isVisible($0.id) }
-                Menu {
-                    ForEach(others) { other in
-                        Button(other.name) { model.activate(other, in: window, pane: .secondary) }
-                    }
-                } label: {
-                    Label("Open in Split", systemImage: "rectangle.split.2x1")
-                }
-                .disabled(others.isEmpty)
-            }
             if UIApplication.shared.supportsMultipleScenes {
                 Button {
                     openWindow(id: EOFApp.windowID, value: document.id)
@@ -650,7 +579,7 @@ struct EditorScreen: View {
             if Outline.supports(document.language) { sheet = .outline }
         case .closeDocument:
             model.requestClose(document)
-        case .openFile, .toggleSplit:
+        case .openFile:
             break
         }
     }
@@ -770,7 +699,7 @@ struct TabStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(model.documents(in: window)) { document in
-                        TabItem(document: document, isActive: document.id == focusedID, isInSplit: document.id == window.secondaryID)
+                        TabItem(document: document, isActive: document.id == window.primaryID)
                             .id(document.id)
                             // Drag along the strip to reorder, to another app to hand over the
                             // file, or to the side of the screen for a window of its own.
@@ -785,18 +714,13 @@ struct TabStrip: View {
                 .padding(.vertical, 6)
             }
             .background(.bar)
-            .onChange(of: focusedID) { _, id in
+            .onChange(of: window.primaryID) { _, id in
                 if let id { withAnimation { reader.scrollTo(id, anchor: .center) } }
             }
             .onAppear {
-                if let id = focusedID { reader.scrollTo(id, anchor: .center) }
+                if let id = window.primaryID { reader.scrollTo(id, anchor: .center) }
             }
         }
-    }
-
-    /// The tab of the pane that has focus, where tapping another tab opens it.
-    private var focusedID: EditorDocument.ID? {
-        window.documentID(in: window.focusedPane) ?? window.primaryID
     }
 }
 
@@ -828,22 +752,13 @@ private struct TabItem: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var document: EditorDocument
     let isActive: Bool
-    /// Shown in the window's second pane.
-    var isInSplit = false
 
     var body: some View {
         HStack(spacing: 6) {
             Button {
-                // Into the pane that has focus. A tab already in the other pane is focused
-                // there instead of being pulled across, which would change that pane too.
                 model.activate(document, in: window)
             } label: {
                 HStack(spacing: 5) {
-                    if isInSplit {
-                        Image(systemName: "rectangle.righthalf.inset.filled")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
                     if document.isDirty {
                         Circle()
                             .fill(.tint)
@@ -885,13 +800,6 @@ private struct TabItem: View {
                 Label("Close Others", systemImage: "xmark.square")
             }
             Divider()
-            if !isActive, !isInSplit {
-                Button {
-                    model.activate(document, in: window, pane: .secondary)
-                } label: {
-                    Label("Open in Split", systemImage: "rectangle.split.2x1")
-                }
-            }
             if UIApplication.shared.supportsMultipleScenes {
                 Button {
                     openWindow(id: EOFApp.windowID, value: document.id)
@@ -899,28 +807,6 @@ private struct TabItem: View {
                     Label("Open in New Window", systemImage: "macwindow.badge.plus")
                 }
             }
-        }
-    }
-}
-
-/// The navigation bar title, title menu and buttons, only for the pane that owns the bar.
-private struct PaneChrome<TitleMenu: View, Buttons: View>: ViewModifier {
-    let isPrimary: Bool
-    let title: String
-    let titleMenu: TitleMenu
-    let toolbar: Buttons
-
-    func body(content: Content) -> some View {
-        if isPrimary {
-            content
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarTitleMenu { titleMenu }
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) { toolbar }
-                }
-        } else {
-            content
         }
     }
 }

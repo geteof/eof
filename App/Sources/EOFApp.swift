@@ -73,8 +73,6 @@ struct EditorCommands: Commands {
         CommandMenu("Editor") {
             Button("Toggle Preview") { send(.togglePreview) }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
-            Button(window?.isSplit == true ? "Close Split" : "Split Editor") { send(.toggleSplit) }
-                .keyboardShortcut("\\")
             Divider()
             Button("Bigger Text") { settings.adjustFontSize(by: 1) }
                 .keyboardShortcut("+")

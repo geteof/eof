@@ -50,19 +50,18 @@ enum FileDrag {
         }
     }
 
-    /// Opens what was dropped: the first file in `pane`, any others as tabs.
-    static func open(_ providers: [NSItemProvider], model: AppModel, window: WindowState, pane: EditorPane) {
+    /// Opens what was dropped: the first file on screen, any others as tabs.
+    static func open(_ providers: [NSItemProvider], model: AppModel, window: WindowState) {
         for (index, provider) in providers.enumerated() {
-            let target: EditorPane? = index == 0 ? pane : nil
             let show = index == 0
             func openURL(_ url: URL) {
-                DispatchQueue.main.async { model.open(url, activate: show, in: window, pane: target) }
+                DispatchQueue.main.async { model.open(url, activate: show, in: window) }
             }
             if provider.hasItemConformingToTypeIdentifier(tabType.identifier) {
                 _ = provider.loadDataRepresentation(forTypeIdentifier: tabType.identifier) { data, _ in
                     guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
                     DispatchQueue.main.async {
-                        if let document = model.document(id) { model.activate(document, in: window, pane: target) }
+                        if let document = model.document(id), show { model.activate(document, in: window) }
                     }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(fileType.identifier) {

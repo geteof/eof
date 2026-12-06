@@ -91,7 +91,6 @@ struct RootView: View {
         .onReceive(window.commands) { command in
             switch command {
             case .openFile: startImport()
-            case .toggleSplit: toggleSplit()
             default: break
             }
         }
@@ -102,9 +101,9 @@ struct RootView: View {
             model.focusedWindow = window
             let info = activity.userInfo ?? [:]
             if let id = (info["document"] as? String).flatMap(UUID.init(uuidString:)), let document = model.document(id) {
-                model.activate(document, in: window, pane: .primary)
+                model.activate(document, in: window)
             } else if let path = info["path"] as? String {
-                model.open(URL(fileURLWithPath: path), in: window, pane: .primary)
+                model.open(URL(fileURLWithPath: path), in: window)
             }
         }
         .onOpenURL { url in
@@ -188,14 +187,6 @@ struct RootView: View {
         }
     }
 
-    private func toggleSplit() {
-        if window.isSplit {
-            model.closeSplit(in: window)
-        } else if let next = model.splitCandidate(for: window) {
-            model.activate(next, in: window, pane: .secondary)
-        }
-    }
-
     private func startImport() {
         isImporting = true
     }
@@ -234,89 +225,23 @@ private struct LoadingBadge: View {
     }
 }
 
-/// The detail column: one editor, or two side by side (or stacked on a narrow screen).
+/// The detail column: the document on screen, or the welcome page. Two documents side by side
+/// are two windows, in the system's Split View.
 private struct EditorArea: View {
     let startImport: () -> Void
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var window: WindowState
 
     var body: some View {
-        panes.modifier(EditorDropZone())
-    }
-
-    @ViewBuilder
-    private var panes: some View {
-        if let primary = model.document(window.primaryID) {
-            if let secondary = model.document(window.secondaryID) {
-                GeometryReader { proxy in
-                    // Side by side needs room for two readable columns; below that the panes stack.
-                    SplitLayout(horizontal: proxy.size.width >= 640, fraction: $window.splitFraction) {
-                        EditorScreen(document: primary, pane: .primary, startImport: startImport)
-                            .id(primary.id)
-                    } second: {
-                        EditorScreen(document: secondary, pane: .secondary, startImport: startImport)
-                            .id(secondary.id)
-                    }
-                }
+        Group {
+            if let document = model.document(window.primaryID) {
+                EditorScreen(document: document, startImport: startImport)
+                    .id(document.id)
             } else {
-                EditorScreen(document: primary, pane: .primary, startImport: startImport)
-                    .id(primary.id)
+                WelcomeView(startImport: startImport)
             }
-        } else {
-            WelcomeView(startImport: startImport)
         }
-    }
-}
-
-/// Two views with a divider that can be dragged; double-tapping the divider evens them out.
-struct SplitLayout<First: View, Second: View>: View {
-    let horizontal: Bool
-    @Binding var fraction: CGFloat
-    @ViewBuilder var first: First
-    @ViewBuilder var second: Second
-
-    private static var handle: CGFloat { 12 }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let total = (horizontal ? proxy.size.width : proxy.size.height) - SplitLayout.handle
-            let firstSize = max(0, total * min(max(fraction, 0.2), 0.8))
-            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                first
-                    .frame(width: horizontal ? firstSize : nil, height: horizontal ? nil : firstSize)
-                divider(total: total)
-                second
-            }
-            .coordinateSpace(name: "split")
-        }
-    }
-
-    private func divider(total: CGFloat) -> some View {
-        ZStack {
-            Color(uiColor: .systemBackground)
-            Rectangle()
-                .fill(Color(uiColor: .separator))
-                .frame(width: horizontal ? 1 : nil, height: horizontal ? nil : 1)
-            Capsule()
-                .fill(Color(uiColor: .tertiaryLabel))
-                .frame(width: horizontal ? 4 : 36, height: horizontal ? 36 : 4)
-        }
-        .frame(width: horizontal ? SplitLayout.handle : nil, height: horizontal ? nil : SplitLayout.handle)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(coordinateSpace: .named("split"))
-                .onChanged { value in
-                    guard total > 0 else { return }
-                    let position = horizontal ? value.location.x : value.location.y
-                    fraction = min(max(position / total, 0.2), 0.8)
-                }
-        )
-        .onTapGesture(count: 2) { withAnimation(.snappy) { fraction = 0.5 } }
-        .accessibilityLabel(Text("Split Divider"))
-        .accessibilityAdjustableAction { direction in
-            fraction = min(max(fraction + (direction == .increment ? 0.1 : -0.1), 0.2), 0.8)
-        }
+        .modifier(EditorDropZone())
     }
 }
 
