@@ -378,6 +378,8 @@ final class AppModel: ObservableObject {
     func saveSession() {
         sessionSaveWork?.cancel()
         sessionSaveWork = nil
+        // Until the last session is back, saving would replace it with what is open so far.
+        guard !isRestoring else { return }
         var entries: [Session.Entry] = []
         var active: Int?
         // Window by window, so tabs come back in the order the user arranged them.
@@ -396,10 +398,18 @@ final class AppModel: ObservableObject {
             if document.id == focusedWindow?.primaryID { active = entries.count - 1 }
         }
         let session = Session(entries: entries, active: active)
+        #if DEBUG
+        AppModel.sessionLog.append("save: \(entries.count) entries")
+        #endif
         defaults.set(try? JSONEncoder().encode(session), forKey: "session")
     }
 
     private var didRestore = false
+    private var isRestoring = false
+    #if DEBUG
+    /// Session reads and writes, for the -restorecheck report.
+    static var sessionLog: [String] = []
+    #endif
 
     /// Reopens what was open last time. Files are read away from the main thread, so a long
     /// list does not hold up the launch; they come back together, in order, with the active one shown.
@@ -407,7 +417,16 @@ final class AppModel: ObservableObject {
         guard !didRestore else { return }
         didRestore = true
         guard let data = defaults.data(forKey: "session"), let session = try? JSONDecoder().decode(Session.self, from: data),
-              !session.entries.isEmpty else { return }
+              !session.entries.isEmpty else {
+            #if DEBUG
+            AppModel.sessionLog.append("restore: no session (\(defaults.data(forKey: "session")?.count ?? -1) bytes)")
+            #endif
+            return
+        }
+        #if DEBUG
+        AppModel.sessionLog.append("restore: \(session.entries.count) entries")
+        #endif
+        isRestoring = true
         let fallbacks = (settings.defaultEncoding, settings.defaultLineEnding)
         let theme = EditorController.currentTheme()
         let total = session.entries.count
@@ -468,7 +487,12 @@ final class AppModel: ObservableObject {
                 }
                 self.finishLoading(count: total - self.restoreProgress)
                 self.restoreProgress = 0
+                self.isRestoring = false
+                #if DEBUG
+                AppModel.sessionLog.append("restore: \(restored.count) documents back")
+                #endif
                 self.documents = restored + self.documents
+                self.scheduleSessionSave()
                 guard let window = self.focusedWindow ?? self.windows.first else { return }
                 window.documentIDs = restored.map(\.id) + window.documentIDs
                 if window.primaryID == nil, let target = activeDocument ?? restored.last {
