@@ -17,6 +17,9 @@ struct RootView: View {
     @State private var isImporting = false
     @State private var showSettings = false
     @State private var didStart = false
+    /// A new file the user chose to save while closing it: closed once it has a location.
+    @State private var savingBeforeClose: EditorDocument?
+    @State private var closeExportFile: DataFile?
 
     /// Shared alerts show in the window the user is working in, not in every window.
     private var isFocusedWindow: Bool { model.focusedWindow === window }
@@ -46,30 +49,43 @@ struct RootView: View {
         .alert(item: Binding(get: { isFocusedWindow ? model.alert : nil }, set: { model.alert = $0 })) { alert in
             Alert(title: Text(alert.title), message: Text(alert.message), dismissButton: .default(Text("OK")))
         }
-        .confirmationDialog(
-            "Discard Changes?",
+        .alert(
+            closeTitle,
             isPresented: Binding(get: { isFocusedWindow && model.pendingClose != nil }, set: { if !$0 { model.pendingClose = nil } }),
-            titleVisibility: .visible,
             presenting: model.pendingClose
         ) { document in
-            Button("Discard Changes", role: .destructive) { model.close(document) }
+            Button(document.isUntitled ? LocalizedStringKey("Save As…") : LocalizedStringKey("Save")) { saveThenClose(document) }
+            Button("Don’t Save", role: .destructive) { model.close(document) }
             Button("Cancel", role: .cancel) {}
         } message: { document in
-            Text("“\(document.name)” has changes that are not saved to a file.")
+            if document.isUntitled {
+                Text("This new file has not been saved to a location yet. If you close it without saving, its text is deleted.")
+            } else {
+                Text("“\(document.name)” has changes that are not saved to the file. If you close it without saving, they are lost.")
+            }
+        }
+        .fileExporter(
+            isPresented: Binding(get: { closeExportFile != nil }, set: { if !$0 { closeExportFile = nil } }),
+            document: closeExportFile,
+            contentType: .plainText,
+            defaultFilename: savingBeforeClose?.name
+        ) { result in
+            closeExportFile = nil
+            guard let document = savingBeforeClose else { return }
+            savingBeforeClose = nil
+            switch result {
+            case .success(let url):
+                document.adopt(url: url)
+                model.close(document)
+            case .failure(let error):
+                model.alert = AppAlert(title: String(localized: "Could Not Save"), message: error.localizedDescription)
+            }
         }
         .overlay(alignment: .top) {
-            if let name = model.loadingName, isFocusedWindow {
-                Label {
-                    Text("Opening \(name)…")
-                } icon: {
-                    ProgressView()
-                }
-                .font(.footnote)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.top, 8)
-                .transition(.opacity)
+            if let loading = model.loading, isFocusedWindow {
+                LoadingBadge(progress: loading)
+                    .padding(.top, 8)
+                    .transition(.opacity)
             }
         }
         .onReceive(window.commands) { command in
@@ -96,7 +112,11 @@ struct RootView: View {
             model.openAny(url)
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.focusedWindow = window }
+            if phase == .active {
+                model.focusedWindow = window
+                // Tabs of a window the user closed come back here.
+                model.adoptOrphans(into: window)
+            }
         }
         .onAppear(perform: start)
     }
@@ -128,6 +148,32 @@ struct RootView: View {
         model.restoreSession()
     }
 
+    private var closeTitle: Text {
+        guard let document = model.pendingClose else { return Text(verbatim: "") }
+        return Text("Save Changes to “\(document.name)”?")
+    }
+
+    /// Saves a document the user is closing, then closes it: a new file asks where to save first.
+    private func saveThenClose(_ document: EditorDocument) {
+        if document.isUntitled {
+            do {
+                let file = DataFile(data: try document.encodedContents())
+                savingBeforeClose = document
+                // After the alert has gone: one presentation cannot start while another ends.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { closeExportFile = file }
+            } catch {
+                model.alert = AppAlert(title: String(localized: "Could Not Save"), message: error.localizedDescription)
+            }
+        } else {
+            document.hasConflict = false
+            if (try? document.save()) != nil {
+                model.close(document)
+            } else {
+                model.alert = AppAlert(title: String(localized: "Could Not Save"), message: document.saveError ?? "")
+            }
+        }
+    }
+
     private func toggleSplit() {
         if window.isSplit {
             model.closeSplit(in: window)
@@ -138,6 +184,39 @@ struct RootView: View {
 
     private func startImport() {
         isImporting = true
+    }
+}
+
+/// What is loading, at the top of the window: the file's name, or a bar counting files when
+/// several open together.
+private struct LoadingBadge: View {
+    let progress: LoadProgress
+
+    var body: some View {
+        Group {
+            if progress.total > 1 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Opening \(min(progress.done + 1, progress.total)) of \(progress.total) Files…")
+                        .monospacedDigit()
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                        .frame(width: 200)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                Label {
+                    Text("Opening \(progress.name ?? String(localized: "Files"))…")
+                } icon: {
+                    ProgressView()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: Capsule())
+            }
+        }
+        .font(.footnote)
+        .animation(.easeOut(duration: 0.15), value: progress.done)
     }
 }
 

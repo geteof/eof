@@ -32,13 +32,14 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: selection) {
-            if !model.documents.isEmpty {
+            let openDocuments = model.documents(in: window)
+            if !openDocuments.isEmpty {
                 Section("Open Documents") {
-                    ForEach(model.documents) { document in
+                    ForEach(openDocuments) { document in
                         OpenDocumentRow(document: document)
                             .tag(document.id)
                     }
-                    .onMove { model.documents.move(fromOffsets: $0, toOffset: $1) }
+                    .onMove { window.documentIDs.move(fromOffsets: $0, toOffset: $1) }
                 }
             }
 
@@ -88,7 +89,7 @@ struct SidebarView: View {
             }
         }
         .overlay {
-            if model.documents.isEmpty, recents.isEmpty {
+            if window.documentIDs.isEmpty, recents.isEmpty {
                 ContentUnavailableView {
                     Label("No Files", systemImage: "doc.text")
                 } description: {
@@ -176,7 +177,7 @@ private struct OpenDocumentRow: View {
                 Label("Close", systemImage: "xmark")
             }
             Button {
-                model.closeOthers(keeping: document)
+                model.closeOthers(keeping: document, in: window)
             } label: {
                 Label("Close Others", systemImage: "xmark.square")
             }

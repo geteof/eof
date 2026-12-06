@@ -3,116 +3,54 @@ import SwiftUI
 import EOFCore
 import WebKit
 
-/// Rendered Markdown or HTML. Markdown updates in place so the scroll position holds while typing.
+/// Rendered Markdown or HTML. The page belongs to the document, like its editor, so switching
+/// tabs or panes keeps its scroll position and whatever its scripts set up.
 struct PreviewView: UIViewRepresentable {
     let document: EditorDocument
+    /// Scripts in an HTML page run only when the user allowed them; never in Markdown.
+    let allowsJavaScript: Bool
     /// Reports scrolling, like the editor does, so the bars can hide.
     var onScroll: ((ScrollReport) -> Void)?
-    @EnvironmentObject private var settings: AppSettings
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Container: UIView {
+        weak var controller: PreviewController?
 
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        let isMarkdown = document.language.id == "markdown"
-        // Scripts in the previewed page stay off unless the user allows them for HTML.
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = !isMarkdown && settings.previewAllowsJavaScript
-        configuration.dataDetectorTypes = []
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.isOpaque = false
-        webView.backgroundColor = .systemBackground
-        webView.scrollView.backgroundColor = .systemBackground
-        webView.navigationDelegate = context.coordinator
-        webView.scrollView.delegate = context.coordinator
-        context.coordinator.onScroll = onScroll
-        context.coordinator.start(document: document, webView: webView, isMarkdown: isMarkdown)
-        return webView
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // A container the page has moved out of must not resize it.
+            guard let controller, controller.webView.superview === self else { return }
+            controller.webView.frame = bounds
+        }
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.onScroll = onScroll
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        attach(to: container)
+        return container
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-        coordinator.stop()
+    func updateUIView(_ container: Container, context: Context) {
+        let controller = document.preview(allowingJavaScript: allowsJavaScript)
+        if container.controller !== controller || controller.webView.superview !== container { attach(to: container) }
+        controller.onScroll = onScroll
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
-        var onScroll: ((ScrollReport) -> Void)?
+    private func attach(to container: Container) {
+        container.subviews.forEach { $0.removeFromSuperview() }
+        let controller = document.preview(allowingJavaScript: allowsJavaScript)
+        controller.webView.removeFromSuperview()
+        controller.onScroll = onScroll
+        container.controller = controller
+        container.addSubview(controller.webView)
+        container.setNeedsLayout()
+    }
 
-        func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            onScroll?(ScrollReport(scrollView))
-        }
-
-        private var subscription: AnyCancellable?
-        private weak var webView: WKWebView?
-        private weak var document: EditorDocument?
-        private var isMarkdown = false
-        private var shellLoaded = false
-        /// Mermaid is large, so it is loaded into a page only once a diagram appears there.
-        private var mermaidState = MermaidState.absent
-
-        private enum MermaidState { case absent, loading, ready }
-
-        func start(document: EditorDocument, webView: WKWebView, isMarkdown: Bool) {
-            self.document = document
-            self.webView = webView
-            self.isMarkdown = isMarkdown
-            if isMarkdown {
-                webView.loadHTMLString(PreviewView.markdownShell, baseURL: nil)
-            } else {
-                render()
-            }
-            subscription = document.edits
-                .debounce(for: .milliseconds(isMarkdown ? 250 : 600), scheduler: DispatchQueue.main)
-                .sink { [weak self] _ in self?.render() }
-        }
-
-        func stop() {
-            subscription = nil
-        }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            if isMarkdown, !shellLoaded {
-                shellLoaded = true
-                render()
-            }
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            // Keep previews confined to local document content; tapped links hand off to Safari.
-            switch PreviewNavigationPolicy.decide(
-                url: navigationAction.request.url,
-                isLinkActivated: navigationAction.navigationType == .linkActivated
-            ) {
-            case .allow:
-                decisionHandler(.allow)
-            case .cancel:
-                decisionHandler(.cancel)
-            case .openExternally(let url):
-                UIApplication.shared.open(url)
-                decisionHandler(.cancel)
-            }
-        }
-
-        private func render() {
-            guard let document, let webView else { return }
-            let text = document.text
-            if isMarkdown {
-                guard shellLoaded else { return }
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let html = MarkdownHTML.render(text)
-                    guard let data = try? JSONSerialization.data(withJSONObject: [html]), let json = String(data: data, encoding: .utf8) else { return }
-                    DispatchQueue.main.async {
-                        webView.evaluateJavaScript("document.getElementById('content').innerHTML = \(json)[0];") { [weak self] _, _ in
-                            if html.contains("class=\"language-mermaid\"") { self?.drawDiagrams() }
-                        }
-                    }
-                }
-            } else {
-                webView.loadHTMLString(text, baseURL: nil)
-            }
-        }
+    /// True when an HTML page has scripts that would run if allowed: script elements, event
+    /// handler attributes or javascript: links.
+    static func containsScripts(_ html: String) -> Bool {
+        html.range(of: "<script", options: .caseInsensitive) != nil
+            || html.range(of: "javascript:", options: .caseInsensitive) != nil
+            || html.range(of: #"<[^>]*\son[a-z]+\s*="#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     static let markdownShell = """
@@ -158,13 +96,116 @@ struct PreviewView: UIViewRepresentable {
     """
 }
 
+extension EditorDocument {
+    /// The document's preview page, made the first time it is shown. Allowing or blocking
+    /// scripts needs a new page, since a web view keeps the setting it was made with.
+    func preview(allowingJavaScript: Bool) -> PreviewController {
+        if let previewController, previewController.allowsJavaScript == allowingJavaScript { return previewController }
+        previewController?.stop()
+        let created = PreviewController(document: self, allowsJavaScript: allowingJavaScript)
+        previewController = created
+        return created
+    }
+}
+
+/// Owns one document's preview web view and keeps it up to date as the text changes.
+final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
+    let webView: WKWebView
+    let allowsJavaScript: Bool
+    var onScroll: ((ScrollReport) -> Void)?
+
+    private var subscription: AnyCancellable?
+    private weak var document: EditorDocument?
+    private let isMarkdown: Bool
+    private var shellLoaded = false
+    /// Mermaid is large, so it is loaded into a page only once a diagram appears there.
+    fileprivate var mermaidState = MermaidState.absent
+
+    fileprivate enum MermaidState { case absent, loading, ready }
+
+    init(document: EditorDocument, allowsJavaScript: Bool) {
+        self.document = document
+        isMarkdown = document.language.id == "markdown"
+        self.allowsJavaScript = allowsJavaScript && !isMarkdown
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = self.allowsJavaScript
+        configuration.dataDetectorTypes = []
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        super.init()
+        webView.isOpaque = false
+        webView.backgroundColor = .systemBackground
+        webView.scrollView.backgroundColor = .systemBackground
+        webView.navigationDelegate = self
+        webView.scrollView.delegate = self
+        if isMarkdown {
+            webView.loadHTMLString(PreviewView.markdownShell, baseURL: nil)
+        } else {
+            render()
+        }
+        subscription = document.edits
+            .debounce(for: .milliseconds(isMarkdown ? 250 : 600), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.render() }
+    }
+
+    func stop() {
+        subscription = nil
+        webView.removeFromSuperview()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        onScroll?(ScrollReport(scrollView))
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if isMarkdown, !shellLoaded {
+            shellLoaded = true
+            render()
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Keep previews confined to local document content; tapped links hand off to Safari.
+        switch PreviewNavigationPolicy.decide(
+            url: navigationAction.request.url,
+            isLinkActivated: navigationAction.navigationType == .linkActivated
+        ) {
+        case .allow:
+            decisionHandler(.allow)
+        case .cancel:
+            decisionHandler(.cancel)
+        case .openExternally(let url):
+            UIApplication.shared.open(url)
+            decisionHandler(.cancel)
+        }
+    }
+
+    private func render() {
+        guard let document else { return }
+        let webView = webView
+        let text = document.text
+        if isMarkdown {
+            guard shellLoaded else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let html = MarkdownHTML.render(text)
+                guard let data = try? JSONSerialization.data(withJSONObject: [html]), let json = String(data: data, encoding: .utf8) else { return }
+                DispatchQueue.main.async {
+                    webView.evaluateJavaScript("document.getElementById('content').innerHTML = \(json)[0];") { [weak self] _, _ in
+                        if html.contains("class=\"language-mermaid\"") { self?.drawDiagrams() }
+                    }
+                }
+            }
+        } else {
+            webView.loadHTMLString(text, baseURL: nil)
+        }
+    }
+}
+
 // MARK: - Mermaid
 
-extension PreviewView.Coordinator {
+extension PreviewController {
     /// Draws ```mermaid code blocks as diagrams. The first time a page has one, the library is
     /// loaded into the page; after that, each render only draws diagrams whose source changed.
     func drawDiagrams() {
-        guard let webView else { return }
         switch mermaidState {
         case .ready:
             webView.evaluateJavaScript("window.eofDrawMermaid(); 0", in: nil, in: Mermaid.world, completionHandler: nil)
@@ -173,14 +214,14 @@ extension PreviewView.Coordinator {
         case .absent:
             guard let library = Mermaid.library else { return }
             mermaidState = .loading
-            webView.evaluateJavaScript(library + "\n" + Mermaid.driver + "\n0", in: nil, in: Mermaid.world) { [weak self, weak webView] result in
+            webView.evaluateJavaScript(library + "\n" + Mermaid.driver + "\n0", in: nil, in: Mermaid.world) { [weak self] result in
                 guard let self else { return }
                 if case .failure = result {
                     self.mermaidState = .absent
                     return
                 }
                 self.mermaidState = .ready
-                webView?.evaluateJavaScript("window.eofDrawMermaid(); 0", in: nil, in: Mermaid.world, completionHandler: nil)
+                self.webView.evaluateJavaScript("window.eofDrawMermaid(); 0", in: nil, in: Mermaid.world, completionHandler: nil)
             }
         }
     }

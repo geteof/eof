@@ -42,7 +42,8 @@ final class AppModel: ObservableObject {
     @Published var documents: [EditorDocument] = []
     @Published var recents: [RecentItem] = []
     @Published var alert: AppAlert?
-    @Published var loadingName: String?
+    /// Files being read, for the progress shown at the top of the window.
+    @Published private(set) var loading: LoadProgress?
     /// A document whose closing needs the user's confirmation because text would be lost.
     @Published var pendingClose: EditorDocument?
     /// The window the user last worked in. Opening a file or a new document lands here.
@@ -62,11 +63,17 @@ final class AppModel: ObservableObject {
     /// Files load one at a time, so several opened together appear in the order they were asked for.
     private let loadQueue = DispatchQueue(label: "moe.luoling.eof.load", qos: .userInitiated)
 
-    /// Puts a document where another one is, for dragging tabs into order.
-    func moveDocument(_ id: EditorDocument.ID, to target: EditorDocument.ID) {
-        guard let from = documents.firstIndex(where: { $0.id == id }),
-              let to = documents.firstIndex(where: { $0.id == target }), from != to else { return }
-        documents.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    /// Puts a document where another one is in a window's tabs, for dragging tabs into order.
+    func moveDocument(_ id: EditorDocument.ID, to target: EditorDocument.ID, in window: WindowState) {
+        guard let from = window.documentIDs.firstIndex(of: id),
+              let to = window.documentIDs.firstIndex(of: target), from != to else { return }
+        window.documentIDs.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    }
+
+    /// A window's tabs, in order.
+    func documents(in window: WindowState) -> [EditorDocument] {
+        let byID = Dictionary(documents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return window.documentIDs.compactMap { byID[$0] }
     }
 
     func document(_ id: EditorDocument.ID?) -> EditorDocument? {
@@ -78,6 +85,40 @@ final class AppModel: ObservableObject {
         windowRefs.removeAll { $0.value == nil || $0.value === window }
         windowRefs.append(WeakWindow(value: window))
         if focusedWindow == nil { focusedWindow = window }
+        adoptOrphans(into: window)
+    }
+
+    /// Gives documents whose window was closed to `window`, so they stay reachable.
+    func adoptOrphans(into window: WindowState) {
+        let owned = Set(windows.flatMap(\.documentIDs))
+        let orphans = documents.map(\.id).filter { !owned.contains($0) }
+        guard !orphans.isEmpty else { return }
+        window.documentIDs.append(contentsOf: orphans)
+        if window.primaryID == nil, let first = orphans.first {
+            window.primaryID = first
+        }
+    }
+
+    /// Adds a document to a window's tabs without showing it, unless another window has it.
+    private func add(_ id: EditorDocument.ID, to window: WindowState?) {
+        guard let window = window ?? focusedWindow ?? windows.first else { return }
+        guard !windows.contains(where: { $0.documentIDs.contains(id) }) else { return }
+        window.documentIDs.append(id)
+    }
+
+    /// Takes a document out of a window's tabs. A pane that showed it shows a neighbouring tab.
+    private func detach(_ id: EditorDocument.ID, from window: WindowState) {
+        let index = window.documentIDs.firstIndex(of: id)
+        let wasPrimary = window.primaryID == id
+        window.release(id)
+        if let index { window.documentIDs.remove(at: index) }
+        if wasPrimary, window.primaryID == nil {
+            let ids = window.documentIDs
+            let split = min(index ?? ids.count, ids.count)
+            let candidates = Array(ids[split...]) + ids[..<split].reversed()
+            window.primaryID = candidates.first { window.pane(showing: $0) == nil }
+        }
+        if window.primaryID == nil { window.compactColumn = .sidebar }
     }
 
     func isVisible(_ id: EditorDocument.ID) -> Bool {
@@ -95,11 +136,16 @@ final class AppModel: ObservableObject {
 
     /// Shows the document in a window's pane: the given ones, or where the user last worked. A
     /// document already shown in that window is focused there, or swapped when another pane is
-    /// asked for; one shown in another window moves here.
+    /// asked for; one that belongs to another window moves here on its own, and that window
+    /// keeps its other tabs.
     func activate(_ document: EditorDocument, in window: WindowState? = nil, pane: EditorPane? = nil) {
         guard let window = window ?? focusedWindow ?? windows.first else { return }
         focusedWindow = window
         let id = document.id
+        for other in windows where other !== window && other.documentIDs.contains(id) {
+            detach(id, from: other)
+        }
+        if !window.documentIDs.contains(id) { window.documentIDs.append(id) }
         var target = pane ?? window.focusedPane
         if target == .secondary, window.primaryID == nil || (!window.isSplit && pane == nil) { target = .primary }
         if let current = window.pane(showing: id) {
@@ -117,7 +163,6 @@ final class AppModel: ObservableObject {
                 target = current
             }
         } else {
-            for other in windows where other !== window { other.release(id) }
             window.set(id, in: target)
         }
         window.focusedPane = target
@@ -125,10 +170,11 @@ final class AppModel: ObservableObject {
         document.checkForExternalChange()
     }
 
-    /// A document to put in a second pane: the next one in tab order that no window shows.
+    /// A document to put in a second pane: the next one in the window's tab order that it does not show.
     func splitCandidate(for window: WindowState, excluding excluded: EditorDocument.ID? = nil) -> EditorDocument? {
-        let start = documents.firstIndex { $0.id == window.primaryID } ?? -1
-        let ordered = documents.indices.map { documents[($0 + start + 1) % documents.count] }
+        let tabs = documents(in: window)
+        let start = tabs.firstIndex { $0.id == window.primaryID } ?? -1
+        let ordered = tabs.indices.map { tabs[($0 + start + 1) % tabs.count] }
         return ordered.first { $0.id != excluded && !isVisible($0.id) }
     }
 
@@ -145,8 +191,9 @@ final class AppModel: ObservableObject {
         let document = EditorDocument(untitled: title, text: text)
         documents.append(document)
         activate(document)
+        add(document.id, to: window)
         if !text.isEmpty { document.markEdited() }
-        saveSession()
+        scheduleSessionSave()
         return document
     }
 
@@ -161,7 +208,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard loadingPaths.insert(target.path).inserted else { return }
-        loadingName = url.lastPathComponent
+        beginLoading(url.lastPathComponent)
         let fallbacks = (settings.defaultEncoding, settings.defaultLineEnding)
         let theme = EditorController.currentTheme()
         loadQueue.async {
@@ -174,23 +221,45 @@ final class AppModel: ObservableObject {
                     highlighting: (text as NSString).length <= LoadedFile.highlightLimit, theme: theme
                 )
             }
+            // Bookmarks are slow to make; make this file's one here, once.
+            let bookmark = (try? result.get()) == nil ? nil : FileAccess.bookmark(for: url)
             DispatchQueue.main.async {
                 self.loadingPaths.remove(target.path)
-                if self.loadingPaths.isEmpty { self.loadingName = nil }
+                self.finishLoading()
                 switch result {
                 case .success(let loaded):
                     let document = EditorDocument(url: url, loaded: loaded)
                     document.preparedState = prepared
+                    document.bookmark = bookmark
                     self.documents.append(document)
-                    if shouldActivate { self.activate(document, in: destination, pane: pane) }
-                    self.remember(url)
+                    if shouldActivate {
+                        self.activate(document, in: destination, pane: pane)
+                    } else {
+                        self.add(document.id, to: destination)
+                    }
+                    self.remember(url, bookmark: bookmark)
                     if let range { DispatchQueue.main.async { document.controller.select(range, focus: false) } }
-                    self.saveSession()
+                    self.scheduleSessionSave()
                 case .failure(let error):
                     self.alert = AppAlert(title: String(localized: "Could Not Open “\(url.lastPathComponent)”"), message: error.localizedDescription)
                 }
             }
         }
+    }
+
+    // MARK: - Loading progress
+
+    private func beginLoading(_ name: String?, count: Int = 1) {
+        var progress = loading ?? LoadProgress(name: name, done: 0, total: 0)
+        progress.total += count
+        if let name { progress.name = name }
+        loading = progress
+    }
+
+    private func finishLoading(count: Int = 1) {
+        guard var progress = loading else { return }
+        progress.done += count
+        loading = progress.done >= progress.total ? nil : progress
     }
 
     /// Opens what the system hands over. EOF opens files only; a folder gets an explanation.
@@ -208,17 +277,10 @@ final class AppModel: ObservableObject {
         if document.isUntitled { document.discardDraft() }
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
         documents.remove(at: index)
-        for window in windows where window.pane(showing: document.id) != nil {
-            let wasPrimary = window.primaryID == document.id
-            window.release(document.id)
-            if wasPrimary, window.primaryID == nil {
-                // Show the neighbouring tab, if no other pane shows it already.
-                let candidates = Array(documents[min(index, documents.count)...]) + documents[..<min(index, documents.count)].reversed()
-                window.primaryID = candidates.first { !isVisible($0.id) }?.id
-            }
-            if window.primaryID == nil { window.compactColumn = .sidebar }
+        for window in windows where window.documentIDs.contains(document.id) || window.pane(showing: document.id) != nil {
+            detach(document.id, from: window)
         }
-        saveSession()
+        scheduleSessionSave()
     }
 
     /// Closes the document, asking first when that would discard unsaved text.
@@ -231,8 +293,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func closeOthers(keeping document: EditorDocument) {
-        for other in documents where other.id != document.id && !(other.isUntitled && other.isDirty) {
+    /// Closes the window's other tabs. Unsaved new files stay, since closing them would lose their text.
+    func closeOthers(keeping document: EditorDocument, in window: WindowState) {
+        for other in documents(in: window) where other.id != document.id && !(other.isUntitled && other.isDirty) {
             close(other)
         }
     }
@@ -255,8 +318,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - Recents
 
-    private func remember(_ url: URL) {
-        guard let bookmark = FileAccess.bookmark(for: url) else { return }
+    private func remember(_ url: URL, bookmark: Data?) {
+        guard let bookmark else { return }
         let item = RecentItem(name: url.lastPathComponent, path: url.standardizedFileURL.path, location: FileAccess.displayLocation(url), bookmark: bookmark, isFolder: false)
         recents.removeAll { $0.path == item.path || $0.key == item.key }
         recents.insert(item, at: 0)
@@ -302,12 +365,28 @@ final class AppModel: ObservableObject {
         var active: Int?
     }
 
+    private var sessionSaveWork: DispatchWorkItem?
+
+    /// Saves the session shortly, once, however many documents open or close in the meantime.
+    func scheduleSessionSave() {
+        sessionSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveSession() }
+        sessionSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
     func saveSession() {
+        sessionSaveWork?.cancel()
+        sessionSaveWork = nil
         var entries: [Session.Entry] = []
         var active: Int?
-        for document in documents {
+        // Window by window, so tabs come back in the order the user arranged them.
+        let ordered = windows.flatMap { documents(in: $0) }
+        let rest = documents.filter { document in !ordered.contains { $0 === document } }
+        for document in ordered + rest {
             if let url = document.url {
-                guard let bookmark = FileAccess.bookmark(for: url) else { continue }
+                if document.bookmark == nil { document.bookmark = FileAccess.bookmark(for: url) }
+                guard let bookmark = document.bookmark else { continue }
                 entries.append(Session.Entry(bookmark: bookmark, draftID: nil, name: document.name))
             } else if let draftID = document.draftID {
                 entries.append(Session.Entry(bookmark: nil, draftID: draftID, name: document.name))
@@ -322,36 +401,101 @@ final class AppModel: ObservableObject {
 
     private var didRestore = false
 
-    /// Reopens what was open last time. Documents come back in order; the active one is selected.
+    /// Reopens what was open last time. Files are read away from the main thread, so a long
+    /// list does not hold up the launch; they come back together, in order, with the active one shown.
     func restoreSession() {
         guard !didRestore else { return }
         didRestore = true
-        guard let data = defaults.data(forKey: "session"), let session = try? JSONDecoder().decode(Session.self, from: data) else { return }
+        guard let data = defaults.data(forKey: "session"), let session = try? JSONDecoder().decode(Session.self, from: data),
+              !session.entries.isEmpty else { return }
         let fallbacks = (settings.defaultEncoding, settings.defaultLineEnding)
-        var restored: [EditorDocument] = []
-        var activeDocument: EditorDocument?
-        for (index, entry) in session.entries.enumerated() {
-            var document: EditorDocument?
-            if let bookmark = entry.bookmark, let url = FileAccess.resolve(bookmark), let loaded = try? LoadedFile.load(url, defaults: fallbacks) {
-                document = EditorDocument(url: url, loaded: loaded)
-            } else if let draftID = entry.draftID {
-                let file = FileAccess.draftsDirectory.appendingPathComponent(draftID)
-                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                let draft = EditorDocument(untitled: entry.name, draftID: draftID, text: text)
-                draft.isDirty = !text.isEmpty
-                untitledCounter += 1
-                document = draft
-            }
-            guard let document else { continue }
-            restored.append(document)
-            if index == session.active { activeDocument = document }
+        let theme = EditorController.currentTheme()
+        let total = session.entries.count
+        beginLoading(nil, count: total)
+
+        enum Restored {
+            case file(URL, LoadedFile, Data, PreparedEditorState?)
+            case draft(Session.Entry, String, String)
         }
-        documents = restored + documents
-        if let window = focusedWindow, window.primaryID == nil, let target = activeDocument ?? restored.last {
-            window.primaryID = target.id
-            window.compactColumn = .detail
+
+        loadQueue.async {
+            var results: [Int: Restored] = [:]
+            for (index, entry) in session.entries.enumerated() {
+                if let bookmark = entry.bookmark, let url = FileAccess.resolve(bookmark), let loaded = try? LoadedFile.load(url, defaults: fallbacks) {
+                    // Only the document that will be on screen is parsed ahead; the others are
+                    // parsed when first shown, also away from the main thread.
+                    var prepared: PreparedEditorState?
+                    if index == session.active, let text = loaded.text {
+                        prepared = PreparedEditorState.prepare(
+                            text: text, language: loaded.language, filename: url.lastPathComponent,
+                            highlighting: (text as NSString).length <= LoadedFile.highlightLimit, theme: theme
+                        )
+                    }
+                    results[index] = .file(url, loaded, bookmark, prepared)
+                } else if let draftID = entry.draftID {
+                    let file = FileAccess.draftsDirectory.appendingPathComponent(draftID)
+                    results[index] = .draft(entry, draftID, (try? String(contentsOf: file, encoding: .utf8)) ?? "")
+                }
+                if (index + 1) % 5 == 0 || index + 1 == total {
+                    let done = index + 1
+                    DispatchQueue.main.async { self.updateRestoreProgress(done: done) }
+                }
+            }
+            DispatchQueue.main.async {
+                var restored: [EditorDocument] = []
+                var activeDocument: EditorDocument?
+                for index in session.entries.indices {
+                    var document: EditorDocument?
+                    switch results[index] {
+                    case .file(let url, let loaded, let bookmark, let prepared):
+                        // Opened from another app while the session was still loading.
+                        if self.documents.contains(where: { $0.url?.standardizedFileURL == url.standardizedFileURL }) { continue }
+                        let file = EditorDocument(url: url, loaded: loaded)
+                        file.preparedState = prepared
+                        file.bookmark = bookmark
+                        document = file
+                    case .draft(let entry, let draftID, let text):
+                        let draft = EditorDocument(untitled: entry.name, draftID: draftID, text: text)
+                        draft.isDirty = !text.isEmpty
+                        self.untitledCounter += 1
+                        document = draft
+                    case nil:
+                        break
+                    }
+                    guard let document else { continue }
+                    restored.append(document)
+                    if index == session.active { activeDocument = document }
+                }
+                self.finishLoading(count: total - self.restoreProgress)
+                self.restoreProgress = 0
+                self.documents = restored + self.documents
+                guard let window = self.focusedWindow ?? self.windows.first else { return }
+                window.documentIDs = restored.map(\.id) + window.documentIDs
+                if window.primaryID == nil, let target = activeDocument ?? restored.last {
+                    window.primaryID = target.id
+                    window.compactColumn = .detail
+                }
+            }
         }
     }
+
+    /// How many restored files have been read, counted towards the loading progress.
+    private var restoreProgress = 0
+
+    private func updateRestoreProgress(done: Int) {
+        guard var progress = loading, done > restoreProgress else { return }
+        progress.done += done - restoreProgress
+        restoreProgress = done
+        loading = progress
+    }
+}
+
+/// How far opening files has got.
+struct LoadProgress: Equatable {
+    /// The file being opened, when only one is.
+    var name: String?
+    var done: Int
+    var total: Int
 }
 
 /// Actions that menus and keyboard shortcuts send to the visible editor.

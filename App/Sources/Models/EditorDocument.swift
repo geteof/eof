@@ -79,6 +79,13 @@ struct LoadedFile {
     }
 }
 
+/// A preview's permission to run the scripts in an HTML document.
+enum ScriptPermission {
+    /// Run them while this document stays open.
+    case allowed
+    case denied
+}
+
 final class EditorDocument: ObservableObject, Identifiable {
     let id = UUID()
     let status = CursorStatus()
@@ -108,6 +115,20 @@ final class EditorDocument: ObservableObject, Identifiable {
     /// Editor contents parsed while the file was loading, so that showing it does not block the UI.
     var preparedState: PreparedEditorState?
     private var controllerStorage: EditorController?
+    /// The file's bookmark for the saved session, made once rather than on every save.
+    var bookmark: Data?
+    /// Source, preview or both. Kept with the document, so switching tabs comes back to it.
+    @Published var viewMode: ViewMode?
+    /// What the user answered when this HTML document's preview asked to run its scripts.
+    @Published var scriptPermission: ScriptPermission?
+    /// The rendered preview, kept like the editor, so its scroll position and page state
+    /// survive switching tabs.
+    var previewController: PreviewController?
+    /// The editor contents are being parsed away from the main thread.
+    @Published private(set) var isPreparingEditor = false
+    private static let prepareQueue = DispatchQueue(label: "moe.luoling.eof.prepare", qos: .userInitiated)
+    /// Text longer than this is parsed in the background before its editor is shown.
+    private static let backgroundPrepareLength = 30_000
     private var autosaveWork: DispatchWorkItem?
     private let settings = AppSettings.shared
 
@@ -136,6 +157,40 @@ final class EditorDocument: ObservableObject, Identifiable {
     }
 
     var text: String { controllerStorage?.text ?? pendingText }
+
+    /// True when showing the editor now would parse a long text on the main thread.
+    var needsPreparation: Bool {
+        controllerStorage == nil && preparedState == nil && !isBinary && !preparationDiscarded
+            && (pendingText as NSString).length > EditorDocument.backgroundPrepareLength
+    }
+
+    /// A background parse finished too late to use; the editor is then built directly.
+    private var preparationDiscarded = false
+
+    /// Parses the text away from the main thread, so a document that was restored or opened
+    /// without its editor does not freeze the screen the first time it is shown.
+    func prepareEditor() {
+        guard needsPreparation, !isPreparingEditor else { return }
+        isPreparingEditor = true
+        let text = pendingText
+        let language = language
+        let name = name
+        let highlighting = highlightingEnabled
+        let theme = EditorController.currentTheme()
+        EditorDocument.prepareQueue.async { [weak self] in
+            let prepared = PreparedEditorState.prepare(text: text, language: language, filename: name, highlighting: highlighting, theme: theme)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Something already built the editor, or the text or language changed meanwhile.
+                if self.controllerStorage == nil, self.pendingText == text, self.language.id == language.id {
+                    self.preparedState = prepared
+                } else {
+                    self.preparationDiscarded = true
+                }
+                self.isPreparingEditor = false
+            }
+        }
+    }
 
     // MARK: - Creation
 
@@ -204,6 +259,8 @@ final class EditorDocument: ObservableObject, Identifiable {
                 controllerStorage.select(NSRange(location: min(caret, controllerStorage.length), length: 0))
             } else {
                 pendingText = text
+                // Parsed from the old text; the editor must not show that.
+                preparedState = nil
             }
         }
         isDirty = false

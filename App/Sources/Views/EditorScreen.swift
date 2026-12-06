@@ -38,7 +38,8 @@ struct EditorScreen: View {
 
     @State private var showFind = false
     @State private var findWithReplace = false
-    @State private var viewMode = ViewMode.source
+    /// The HTML page has scripts, and the user has not said whether they may run.
+    @State private var askToRunScripts = false
     @State private var showHex = false
     @StateObject private var bars = BarVisibility()
     @State private var sheet: EditorSheet?
@@ -50,6 +51,27 @@ struct EditorScreen: View {
 
     private var canPreview: Bool {
         !document.isBinary && (document.language.id == "markdown" || document.language.id == "html" || document.language.id == "xml" && document.name.lowercased().hasSuffix(".svg"))
+    }
+
+    /// Source, preview or both: what the user last chose for this document, or the setting's default.
+    private var viewMode: ViewMode {
+        document.viewMode ?? (settings.openInPreview && canPreview ? .preview : .source)
+    }
+
+    private var isMarkdown: Bool { document.language.id == "markdown" }
+
+    /// Scripts in an HTML preview run when the setting allows them everywhere or the user allowed
+    /// them for this document.
+    private var previewAllowsJavaScript: Bool {
+        !isMarkdown && (settings.previewAllowsJavaScript || document.scriptPermission == .allowed)
+    }
+
+    /// Asks once per document, when its HTML preview first shows a page with scripts that the
+    /// settings do not already allow.
+    private func checkScripts() {
+        guard canPreview, !isMarkdown, viewMode != .source, !settings.previewAllowsJavaScript,
+              document.scriptPermission == nil, PreviewView.containsScripts(document.text) else { return }
+        askToRunScripts = true
     }
 
     /// What the screen shows: side by side falls back to the preview alone when the window is
@@ -68,7 +90,7 @@ struct EditorScreen: View {
                         secondaryHeader
                         Divider()
                     }
-                } else if model.documents.count > 1, !bars.hidden {
+                } else if window.documentIDs.count > 1, !bars.hidden {
                     TabStrip()
                         .transition(.move(edge: .top).combined(with: .opacity))
                     Divider()
@@ -134,6 +156,13 @@ struct EditorScreen: View {
         } message: {
             Text(verbatim: transformError ?? "")
         }
+        .alert("Run Scripts in This Page?", isPresented: $askToRunScripts) {
+            Button("Run Once") { document.scriptPermission = .allowed }
+            Button("Always Allow") { settings.previewAllowsJavaScript = true }
+            Button("Don’t Run", role: .cancel) { document.scriptPermission = .denied }
+        } message: {
+            Text("“\(document.name)” contains JavaScript. Scripts can change what the page shows and send data to the internet. Run them only if you trust this file. You can change this later in Settings.")
+        }
         .alert("“\(document.name)” Changed on Disk", isPresented: $document.hasConflict) {
             Button("Keep My Version") { document.resolveConflictKeepingMine() }
             Button("Reload from Disk", role: .destructive) { document.resolveConflictReloading() }
@@ -163,30 +192,20 @@ struct EditorScreen: View {
             if !window.isSplit || window.focusedPane == pane { handle(command) }
         }
         .onAppear {
-            if settings.openInPreview, canPreview { viewMode = .preview }
-            document.controller.onScroll = { [bars, settings] report in
-                guard settings.hideBarsOnScroll else { return }
-                bars.scrolled(report)
-            }
-            // Weak, so a closed window is not kept alive by a document it once showed.
-            let ownWindow = window
-            let ownModel = model
-            let ownPane = pane
-            document.controller.onFocus = { [weak ownWindow, weak ownModel] in
-                guard let ownWindow else { return }
-                ownModel?.focusedWindow = ownWindow
-                ownWindow.focusedPane = ownPane
-            }
+            checkScripts()
             #if DEBUG
-            DebugLaunch.apply(to: document, showFind: &showFind, findWithReplace: &findWithReplace, viewMode: &viewMode, sheet: &sheet)
+            var debugMode = viewMode
+            DebugLaunch.apply(to: document, showFind: &showFind, findWithReplace: &findWithReplace, viewMode: &debugMode, sheet: &sheet)
+            if debugMode != viewMode { document.viewMode = debugMode }
             if ProcessInfo.processInfo.arguments.contains("-hidebars") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { bars.debugHide() }
             }
             #endif
         }
         .onChange(of: document.language) { _, _ in
-            if !canPreview { viewMode = .source }
+            if !canPreview { document.viewMode = .source }
         }
+        .onChange(of: viewMode) { _, _ in checkScripts() }
     }
 
     // MARK: - Content
@@ -231,24 +250,77 @@ struct EditorScreen: View {
     private func modeBinding(sideBySide: Bool) -> Binding<ViewMode> {
         Binding(
             get: { shownMode(sideBySide: sideBySide) },
-            set: { mode in withAnimation(.snappy(duration: 0.2)) { viewMode = mode } }
+            set: { mode in withAnimation(.snappy(duration: 0.2)) { document.viewMode = mode } }
         )
     }
 
     private var preview: some View {
-        PreviewView(document: document) { [bars, settings] report in
-            guard settings.hideBarsOnScroll else { return }
-            bars.scrolled(report)
+        VStack(spacing: 0) {
+            if document.scriptPermission == .denied, !settings.previewAllowsJavaScript {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.shield")
+                        .foregroundStyle(.secondary)
+                    Text("Scripts in this page are not running.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Run Scripts") { askToRunScripts = true }
+                        .font(.footnote.weight(.semibold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.bar)
+                Divider()
+            }
+            PreviewView(document: document, allowsJavaScript: previewAllowsJavaScript) { [bars, settings] report in
+                guard settings.hideBarsOnScroll else { return }
+                bars.scrolled(report)
+            }
         }
     }
 
+    @ViewBuilder
     private var editor: some View {
+        if document.needsPreparation || document.isPreparingEditor {
+            // A long text that has not been parsed yet: parse it in the background, so the
+            // screen does not stop halfway through appearing.
+            ZStack {
+                Color(uiColor: settings.theme(dark: colorScheme == .dark).background)
+                ProgressView()
+            }
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .onAppear { document.prepareEditor() }
+        } else {
+            editorView
+        }
+    }
+
+    /// Connects the editor to this screen. Done when the editor appears, not with the screen:
+    /// asking for the editor builds it, which for a long text must wait for the background parse.
+    private func connectEditor() {
+        document.controller.onScroll = { [bars, settings] report in
+            guard settings.hideBarsOnScroll else { return }
+            bars.scrolled(report)
+        }
+        // Weak, so a closed window is not kept alive by a document it once showed.
+        let ownWindow = window
+        let ownModel = model
+        let ownPane = pane
+        document.controller.onFocus = { [weak ownWindow, weak ownModel] in
+            guard let ownWindow else { return }
+            ownModel?.focusedWindow = ownWindow
+            ownWindow.focusedPane = ownPane
+        }
+    }
+
+    private var editorView: some View {
         EditorHost(
             document: document,
             isDark: colorScheme == .dark,
             settingsStamp: settings.editorStamp ^ document.indent.width ^ (document.indent.usesTabs ? 1 << 19 : 0) ^ (document.isReadOnly ? 1 << 20 : 0)
         )
         .background(Color(uiColor: settings.theme(dark: colorScheme == .dark).background).ignoresSafeArea(.container, edges: .horizontal))
+        .onAppear(perform: connectEditor)
     }
 
     // MARK: - Toolbar
@@ -282,7 +354,7 @@ struct EditorScreen: View {
     private var secondaryHeader: some View {
         HStack(spacing: 14) {
             Menu {
-                let others = model.documents.filter { $0.id != document.id && $0.id != window.primaryID }
+                let others = model.documents(in: window).filter { $0.id != document.id && $0.id != window.primaryID }
                 if !others.isEmpty {
                     Section("Show in This Pane") {
                         ForEach(others) { other in
@@ -501,7 +573,7 @@ struct EditorScreen: View {
                     Label("Close Split", systemImage: "rectangle")
                 }
             } else {
-                let others = model.documents.filter { $0.id != document.id && !model.isVisible($0.id) }
+                let others = model.documents(in: window).filter { $0.id != document.id && !model.isVisible($0.id) }
                 Menu {
                     ForEach(others) { other in
                         Button(other.name) { model.activate(other, in: window, pane: .secondary) }
@@ -591,7 +663,7 @@ struct EditorScreen: View {
 
     /// The keyboard command: from the source to the preview, and from either preview back.
     private func togglePreview() {
-        withAnimation(.snappy(duration: 0.2)) { viewMode = viewMode == .source ? .preview : .source }
+        withAnimation(.snappy(duration: 0.2)) { document.viewMode = viewMode == .source ? .preview : .source }
     }
 
     private func run(_ transform: TextTransform) {
@@ -683,8 +755,8 @@ struct TabStrip: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(model.documents) { document in
-                        TabItem(document: document, isActive: document.id == window.primaryID, isInSplit: document.id == window.secondaryID)
+                    ForEach(model.documents(in: window)) { document in
+                        TabItem(document: document, isActive: document.id == focusedID, isInSplit: document.id == window.secondaryID)
                             .id(document.id)
                             // Drag along the strip to reorder, to another app to hand over the
                             // file, or to the side of the screen for a window of its own.
@@ -692,20 +764,25 @@ struct TabStrip: View {
                                 dragging = document.id
                                 return FileDrag.provider(url: document.url, document: document.id, name: document.name)
                             }
-                            .onDrop(of: [FileDrag.tabType], delegate: TabReorder(target: document.id, dragging: $dragging, model: model))
+                            .onDrop(of: [FileDrag.tabType], delegate: TabReorder(target: document.id, dragging: $dragging, model: model, window: window))
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
             }
             .background(.bar)
-            .onChange(of: window.primaryID) { _, id in
+            .onChange(of: focusedID) { _, id in
                 if let id { withAnimation { reader.scrollTo(id, anchor: .center) } }
             }
             .onAppear {
-                if let id = window.primaryID { reader.scrollTo(id, anchor: .center) }
+                if let id = focusedID { reader.scrollTo(id, anchor: .center) }
             }
         }
+    }
+
+    /// The tab of the pane that has focus, where tapping another tab opens it.
+    private var focusedID: EditorDocument.ID? {
+        window.documentID(in: window.focusedPane) ?? window.primaryID
     }
 }
 
@@ -714,10 +791,11 @@ private struct TabReorder: DropDelegate {
     let target: EditorDocument.ID
     @Binding var dragging: EditorDocument.ID?
     let model: AppModel
+    let window: WindowState
 
     func dropEntered(info: DropInfo) {
         guard let dragging, dragging != target else { return }
-        withAnimation(.snappy(duration: 0.2)) { model.moveDocument(dragging, to: target) }
+        withAnimation(.snappy(duration: 0.2)) { model.moveDocument(dragging, to: target, in: window) }
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -742,7 +820,9 @@ private struct TabItem: View {
     var body: some View {
         HStack(spacing: 6) {
             Button {
-                model.activate(document, in: window, pane: .primary)
+                // Into the pane that has focus. A tab already in the other pane is focused
+                // there instead of being pulled across, which would change that pane too.
+                model.activate(document, in: window)
             } label: {
                 HStack(spacing: 5) {
                     if isInSplit {
@@ -786,7 +866,7 @@ private struct TabItem: View {
                 Label("Close", systemImage: "xmark")
             }
             Button {
-                model.closeOthers(keeping: document)
+                model.closeOthers(keeping: document, in: window)
             } label: {
                 Label("Close Others", systemImage: "xmark.square")
             }

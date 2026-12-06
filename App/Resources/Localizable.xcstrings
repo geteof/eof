@@ -124,6 +124,16 @@
         }
       }
     },
+    "Always Allow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终允许"
+          }
+        }
+      }
+    },
     "An item with that name already exists.": {
       "localizations": {
         "zh-Hans": {
@@ -554,6 +564,16 @@
         }
       }
     },
+    "Dark": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        }
+      }
+    },
     "Dark Theme": {
       "localizations": {
         "zh-Hans": {
@@ -644,26 +664,6 @@
         }
       }
     },
-    "Discard Changes": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "放弃更改"
-          }
-        }
-      }
-    },
-    "Discard Changes?": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "放弃更改？"
-          }
-        }
-      }
-    },
     "Dismiss": {
       "localizations": {
         "zh-Hans": {
@@ -690,6 +690,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成"
+          }
+        }
+      }
+    },
+    "Don’t Run": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不运行"
+          }
+        }
+      }
+    },
+    "Don’t Save": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不保存"
           }
         }
       }
@@ -893,6 +913,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件大小"
+          }
+        }
+      }
+    },
+    "Files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
           }
         }
       }
@@ -1283,6 +1313,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "行首空格转制表符"
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
           }
         }
       }
@@ -1827,6 +1867,16 @@
         }
       }
     },
+    "Opening %lld of %lld Files…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在打开第 %1$lld 个文件，共 %2$lld 个…"
+          }
+        }
+      }
+    },
     "Open…": {
       "localizations": {
         "zh-Hans": {
@@ -2057,6 +2107,36 @@
         }
       }
     },
+    "Run Once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行一次"
+          }
+        }
+      }
+    },
+    "Run Scripts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行脚本"
+          }
+        }
+      }
+    },
+    "Run Scripts in This Page?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要运行此页面中的脚本吗？"
+          }
+        }
+      }
+    },
     "Save": {
       "localizations": {
         "zh-Hans": {
@@ -2097,6 +2177,16 @@
         }
       }
     },
+    "Save Changes to “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保存对“%@”的更改吗？"
+          }
+        }
+      }
+    },
     "Save or discard your changes before reopening with another encoding.": {
       "localizations": {
         "zh-Hans": {
@@ -2123,6 +2213,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存"
+          }
+        }
+      }
+    },
+    "Scripts in this page are not running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此页面中的脚本未运行。"
           }
         }
       }
@@ -2527,6 +2627,16 @@
         }
       }
     },
+    "The editor uses the light or dark theme to match the system appearance.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑器跟随系统外观使用浅色或深色主题。"
+          }
+        }
+      }
+    },
     "The text could not be decoded.": {
       "localizations": {
         "zh-Hans": {
@@ -2567,6 +2677,16 @@
         }
       }
     },
+    "Theme": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题"
+          }
+        }
+      }
+    },
     "These files are too large to compare.": {
       "localizations": {
         "zh-Hans": {
@@ -2603,6 +2723,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "此文件不是有效的 %@ 文本。"
+          }
+        }
+      }
+    },
+    "This new file has not been saved to a location yet. If you close it without saving, its text is deleted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个新文件尚未保存到任何位置。如果不保存就关闭，其中的文字将被删除。"
           }
         }
       }
@@ -2837,12 +2967,22 @@
         }
       }
     },
-    "“%@” has changes that are not saved to a file.": {
+    "“%@” contains JavaScript. Scripts can change what the page shows and send data to the internet. Run them only if you trust this file. You can change this later in Settings.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”有尚未保存到文件的更改。"
+            "value": "“%@”包含 JavaScript。脚本可以改变页面显示的内容，也可以向互联网发送数据。请只在信任此文件时运行。之后可以在设置中更改。"
+          }
+        }
+      }
+    },
+    "“%@” has changes that are not saved to the file. If you close it without saving, they are lost.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”有尚未保存到文件的更改。如果不保存就关闭，这些更改将会丢失。"
           }
         }
       }

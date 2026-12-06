@@ -40,20 +40,25 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    /// Which theme the preview shows. Starts with the one in use; either can be looked at.
+    @State private var previewDark = false
 
     var body: some View {
         NavigationStack {
             Form {
                 LanguageSection()
-                Section("Appearance") {
+                Section {
                     Picker("Light Theme", selection: $settings.lightThemeID) {
                         ForEach(EditorTheme.light) { Text(verbatim: $0.name).tag($0.id) }
                     }
                     Picker("Dark Theme", selection: $settings.darkThemeID) {
                         ForEach(EditorTheme.dark) { Text(verbatim: $0.name).tag($0.id) }
                     }
-                    ThemePreview()
-                        .listRowInsets(EdgeInsets())
+                } header: {
+                    Text("Theme")
+                } footer: {
+                    Text("The editor uses the light or dark theme to match the system appearance.")
                 }
                 Section("Text") {
                     Picker("Font", selection: $settings.fontID) {
@@ -65,12 +70,12 @@ struct SettingsView: View {
                     Stepper(value: $settings.lineHeight, in: 1.0...2.0, step: 0.1) {
                         LabeledContent("Line Height", value: settings.lineHeight.formatted(.number.precision(.fractionLength(1))))
                     }
+                    Toggle("Wrap Lines", isOn: $settings.wrapLines)
+                    Toggle("Show Invisibles", isOn: $settings.showInvisibles)
                 }
                 Section("Editor") {
                     Toggle("Line Numbers", isOn: $settings.showLineNumbers)
-                    Toggle("Wrap Lines", isOn: $settings.wrapLines)
                     Toggle("Highlight Current Line", isOn: $settings.highlightCurrentLine)
-                    Toggle("Show Invisibles", isOn: $settings.showInvisibles)
                     Toggle("Keyboard Symbol Bar", isOn: $settings.showAccessoryBar)
                     Toggle("Hide Bars While Scrolling", isOn: $settings.hideBarsOnScroll)
                     Toggle("Open Markdown and HTML as Preview", isOn: $settings.openInPreview)
@@ -123,6 +128,19 @@ struct SettingsView: View {
                     Text("EOF keeps your files on your device. It has no account and collects no data.")
                 }
             }
+            // Stays in view while the settings below scroll, so every change shows at once.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    ThemePreview(dark: $previewDark)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    Divider()
+                }
+                .background(.bar)
+            }
+            .onAppear { previewDark = colorScheme == .dark }
+            .onChange(of: settings.lightThemeID) { _, _ in previewDark = false }
+            .onChange(of: settings.darkThemeID) { _, _ in previewDark = true }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -141,35 +159,118 @@ struct SettingsView: View {
     }
 }
 
-/// A few highlighted lines in the chosen theme and font.
+/// A few lines of code drawn with the editor settings: theme, font, size, line height, line
+/// numbers, current line, invisibles, wrapping and indentation. Either theme can be shown,
+/// whatever the system appearance.
 private struct ThemePreview: View {
     @EnvironmentObject private var settings: AppSettings
-    @Environment(\.colorScheme) private var colorScheme
+    @Binding var dark: Bool
 
-    /// A few lines of Swift with the colour role of each piece.
-    private static let sample: [(String, HighlightKind?)] = [
-        ("// EOF\n", .comment), ("func", .keyword), (" ", nil), ("greet", .function), ("(_ name: ", nil), ("String", .type), (") -> ", nil), ("String", .type), (" {\n    ", nil),
-        ("let", .keyword), (" count = ", nil), ("42", .number), ("\n    ", nil), ("return", .keyword), (" ", nil), ("\"Hello, \\(name)!\"", .string), ("\n}", nil),
+    private typealias Piece = (text: String, kind: HighlightKind?)
+
+    /// Lines of Swift: the indent level and the colour role of each piece.
+    private static let lines: [(indent: Int, pieces: [Piece])] = [
+        (0, [("// EOF", .comment)]),
+        (0, [("func", .keyword), (" ", nil), ("greet", .function), ("(_ name: ", nil), ("String", .type), (") -> ", nil), ("String", .type), (" {", nil)]),
+        (1, [("let", .keyword), (" count = ", nil), ("42", .number)]),
+        (1, [("if", .keyword), (" count > ", nil), ("0", .number), (" {", nil)]),
+        (2, [("return", .keyword), (" ", nil), ("\"Hello, \\(name)! A long line shows how wrapping works.\"", .string)]),
+        (1, [("}", nil)]),
+        (1, [("return", .keyword), (" name", nil)]),
+        (0, [("}", nil)]),
     ]
 
+    /// The line drawn as the one with the caret.
+    private static let currentLine = 2
+
     var body: some View {
-        let theme = settings.theme(dark: colorScheme == .dark)
-        Text(attributed(theme))
-            .lineSpacing(CGFloat((settings.lineHeight - 1) * settings.fontSize))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color(uiColor: theme.background))
+        let theme = settings.theme(dark: dark)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(verbatim: theme.name)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Preview", selection: $dark) {
+                    Text("Light").tag(false)
+                    Text("Dark").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            code(theme)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: theme.background), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.5)))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .environment(\.colorScheme, theme.isDark ? .dark : .light)
+        }
+        .accessibilityElement(children: .contain)
     }
 
-    private func attributed(_ theme: EditorTheme) -> AttributedString {
-        let font = settings.font(size: min(settings.fontSize, 16))
-        let result = NSMutableAttributedString()
-        for (text, kind) in ThemePreview.sample {
-            result.append(NSAttributedString(string: text, attributes: [
-                .font: font,
-                .foregroundColor: kind.map(theme.color(for:)) ?? theme.foreground,
-            ]))
+    private var fontSize: Double { min(settings.fontSize, 22) }
+
+    private func code(_ theme: EditorTheme) -> some View {
+        let font = settings.font(size: fontSize)
+        let rowPadding = CGFloat((settings.lineHeight - 1) * fontSize / 2)
+        let gutterWidth = ("8" as NSString).size(withAttributes: [.font: font]).width + 2
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Self.lines.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if settings.showLineNumbers {
+                        Text(verbatim: "\(index + 1)")
+                            .font(Font(font as CTFont))
+                            .foregroundStyle(Color(uiColor: theme.gutterForeground))
+                            .frame(width: gutterWidth, alignment: .trailing)
+                    }
+                    line(Self.lines[index], theme: theme, font: font)
+                        .lineLimit(settings.wrapLines ? nil : 1)
+                        .fixedSize(horizontal: !settings.wrapLines, vertical: true)
+                }
+                .padding(.vertical, rowPadding)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(settings.highlightCurrentLine && index == Self.currentLine ? Color(uiColor: theme.currentLine) : .clear)
+            }
         }
-        return (try? AttributedString(result, including: \.uiKit)) ?? AttributedString(result.string)
+        .clipped()
+        .animation(.easeOut(duration: 0.15), value: settings.editorStamp)
+    }
+
+    /// One line: its indentation as the settings write it, then the code, with spaces, tabs and
+    /// the line break drawn when invisibles are shown.
+    private func line(_ line: (indent: Int, pieces: [Piece]), theme: EditorTheme, font: UIFont) -> Text {
+        let width = max(settings.tabWidth, 1)
+        let invisible = settings.showInvisibles
+        var result = AttributedString()
+        func append(_ text: String, _ color: UIColor) {
+            var piece = AttributedString(text)
+            piece.uiKit.font = font
+            piece.uiKit.foregroundColor = color
+            result += piece
+        }
+        for _ in 0..<line.indent {
+            if settings.insertSpaces {
+                append(String(repeating: invisible ? "·" : " ", count: width), theme.invisibles)
+            } else {
+                append((invisible ? "→" : " ") + String(repeating: " ", count: width - 1), theme.invisibles)
+            }
+        }
+        for piece in line.pieces {
+            let color = piece.kind.map(theme.color(for:)) ?? theme.foreground
+            if invisible, piece.kind != .comment, piece.kind != .string, piece.text.contains(" ") {
+                // Spaces between words show as dots too.
+                let parts = piece.text.split(separator: " ", omittingEmptySubsequences: false)
+                for (offset, part) in parts.enumerated() {
+                    if offset > 0 { append("·", theme.invisibles) }
+                    append(String(part), color)
+                }
+            } else {
+                append(piece.text, color)
+            }
+        }
+        if invisible { append("¬", theme.invisibles) }
+        return Text(result)
     }
 }

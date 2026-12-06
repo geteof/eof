@@ -8,12 +8,14 @@ struct ScrollReport {
     var bottom: CGFloat
     /// The user is dragging or the content is still moving from a drag.
     var userDriven: Bool
+    var contentHeight: CGFloat
 
     init(_ scrollView: UIScrollView) {
         offset = scrollView.contentOffset.y
         top = -scrollView.adjustedContentInset.top
         bottom = max(top, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
         userDriven = scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
+        contentHeight = scrollView.contentSize.height
     }
 }
 
@@ -30,6 +32,9 @@ final class BarVisibility: ObservableObject {
     /// bars back, over and over. Once hidden, they stay hidden while a little room is left.
     private let roomToHide: CGFloat = 240
     private let roomToStayHidden: CGFloat = 40
+    /// Content that turned out too short to keep the bars hidden. They do not hide again until
+    /// the content grows, or they would hide and come back on every scroll.
+    private var tooShortHeight: CGFloat?
 
     func scrolled(_ report: ScrollReport) {
         let top = report.top
@@ -39,7 +44,14 @@ final class BarVisibility: ObservableObject {
         #if DEBUG
         lastScroll = "offset=\(Int(offset)) top=\(Int(top)) bottom=\(Int(report.bottom)) user=\(userDriven)"
         #endif
-        if report.bottom - top < (hidden ? roomToStayHidden : roomToHide) {
+        let room = report.bottom - top
+        // Showing the bars shortens the view, and with it the editor's overscroll, so the content
+        // height wobbles a little; only clearly longer content (more text) may hide them again.
+        if let tooShortHeight, report.contentHeight > tooShortHeight + 120 { self.tooShortHeight = nil }
+        if hidden, room < roomToStayHidden {
+            tooShortHeight = report.contentHeight
+        }
+        if room < (hidden ? roomToStayHidden : roomToHide) || tooShortHeight != nil {
             reveal()
             anchor = offset
             return
@@ -55,6 +67,9 @@ final class BarVisibility: ObservableObject {
         }
         if hidden {
             // Keep the anchor at the furthest point down, so any real scroll up brings them back.
+            // Hiding the bars makes the view taller, which moves the end of the content up: an
+            // anchor past the new end would read as the user scrolling up, and bring the bars back.
+            anchor = min(anchor, report.bottom)
             if offset > anchor { anchor = offset }
             if anchor - offset > threshold { reveal(); anchor = offset }
         } else {

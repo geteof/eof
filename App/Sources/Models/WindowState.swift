@@ -5,11 +5,13 @@ enum EditorPane: Hashable {
     case primary, secondary
 }
 
-/// What one window shows: its editor panes, which one has focus, and its own command channel.
-/// Documents are shared by every window; a document is visible in at most one pane at a time,
-/// because its editor view can only be in one place.
+/// What one window shows: its own tabs, its editor panes, which one has focus, and its own
+/// command channel. A document belongs to one window at a time and is visible in at most one
+/// pane, because its editor view can only be in one place.
 final class WindowState: ObservableObject, Identifiable {
     let id = UUID()
+    /// This window's tabs, in order.
+    @Published var documentIDs: [EditorDocument.ID] = []
     @Published var primaryID: EditorDocument.ID?
     @Published var secondaryID: EditorDocument.ID?
     @Published var focusedPane: EditorPane = .primary
