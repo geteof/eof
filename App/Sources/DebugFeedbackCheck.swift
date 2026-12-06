@@ -1,0 +1,233 @@
+#if DEBUG
+import SwiftUI
+import EOFCore
+
+/// Checks for the 2026-12-06 feedback fixes, driven by launch arguments:
+///
+///     -feedbackcheck   window tabs, split focus, closing, bar hiding, script detection, preview
+///                      reuse, background parsing and opening 40 files at once; writes one
+///                      PASS/FAIL line each to Documents/feedback.txt. Leaves the 40 files open,
+///                      so the next launch restores them.
+///     -restorecheck    (without -open) restores the last session and writes the longest
+///                      main-thread stall and the restored count to Documents/restore.txt.
+///     -settings        opens Settings once the window is up.
+///     -closeprompt     makes a new file with text and asks to close it.
+enum FeedbackCheck {
+    private static let arguments = ProcessInfo.processInfo.arguments
+    static var isRequested: Bool { arguments.contains("-feedbackcheck") }
+    static var restoreRequested: Bool { arguments.contains("-restorecheck") }
+    static var showsSettings: Bool { arguments.contains("-settings") }
+    static var closePromptRequested: Bool { arguments.contains("-closeprompt") }
+
+    private static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    private static var lines: [String] = []
+    private static func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+        lines.append(passed ? "PASS \(name)" : "FAIL \(name) \(detail())")
+    }
+
+    private static func write(_ file: String) {
+        let failures = lines.filter { $0.hasPrefix("FAIL") }.count
+        lines.append("RESULT \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+        try? lines.joined(separator: "\n").write(to: documents.appendingPathComponent(file), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - Main-thread stalls
+
+    /// Measures the longest gap between main-thread timer ticks: how long the UI stood still.
+    final class StallMonitor {
+        private var timer: Timer?
+        private var last = CFAbsoluteTimeGetCurrent()
+        private(set) var longest: Double = 0
+
+        func start() {
+            last = CFAbsoluteTimeGetCurrent()
+            longest = 0
+            timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let now = CFAbsoluteTimeGetCurrent()
+                longest = max(longest, now - last)
+                last = now
+            }
+        }
+
+        func stop() {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private static let monitor = StallMonitor()
+
+    static func startRestoreCheck(_ model: AppModel) {
+        monitor.start()
+        var sawProgress = false
+        var maxTotal = 0
+        let poll = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+            if let loading = model.loading { sawProgress = true; maxTotal = max(maxTotal, loading.total) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+            poll.invalidate()
+            monitor.stop()
+            lines = []
+            lines.append(String(format: "longest main-thread stall %.0f ms", monitor.longest * 1000))
+            check("restoreStall<250ms", monitor.longest < 0.25, String(format: "%.0f ms", monitor.longest * 1000))
+            check("restoreCount>=40", model.documents.count >= 40, "\(model.documents.count)")
+            check("restoreProgressShown", sawProgress && maxTotal >= 40, "saw=\(sawProgress) total=\(maxTotal)")
+            let window = model.focusedWindow
+            check("restoreTabsInWindow", (window?.documentIDs.count ?? 0) == model.documents.count, "\(window?.documentIDs.count ?? -1)")
+            check("restoreShowsOne", window?.primaryID != nil)
+            write("restore.txt")
+        }
+    }
+
+    // MARK: - Feedback check
+
+    static func run(_ model: AppModel) {
+        lines = []
+        windows(model)
+        bars()
+        scripts()
+        let html = model.newDocument(text: "<p>hi</p><script>1</script>", name: "check.html")
+        html.setLanguage(Languages.detect(filename: "check.html"))
+        let first = html.preview(allowingJavaScript: false)
+        check("previewReused", html.preview(allowingJavaScript: false) === first)
+        check("previewRebuiltForScripts", html.preview(allowingJavaScript: true) !== first)
+        html.viewMode = .preview
+        check("viewModeKept", model.document(html.id)?.viewMode == .preview)
+        model.close(html)
+
+        let fresh = EditorDocument(untitled: "fresh.swift", text: String(repeating: "let value = 42 // line\n", count: 6000))
+        check("needsPreparation", fresh.needsPreparation)
+        fresh.prepareEditor()
+        check("preparing", fresh.isPreparingEditor)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            check("prepared", !fresh.isPreparingEditor && !fresh.needsPreparation, "preparing=\(fresh.isPreparingEditor)")
+            _ = fresh.controller
+            check("controllerFromPrepared", fresh.controller.length == (fresh.text as NSString).length)
+            batchOpen(model)
+        }
+    }
+
+    private static func windows(_ model: AppModel) {
+        let original = model.focusedWindow
+        let a = WindowState()
+        let b = WindowState()
+        model.register(a)
+        model.register(b)
+        let t1 = model.newDocument(text: "one", name: "T1", in: a)
+        let t2 = model.newDocument(text: "two", name: "T2", in: a)
+        let t3 = model.newDocument(text: "three", name: "T3", in: a)
+        check("tabsInWindow", a.documentIDs == [t1.id, t2.id, t3.id] && b.documentIDs.isEmpty, "\(a.documentIDs.count) \(b.documentIDs.count)")
+
+        // Dragging one tab to another window moves that one only.
+        model.activate(t2, in: b, pane: .primary)
+        check("dragMovesOne", a.documentIDs == [t1.id, t3.id] && b.documentIDs == [t2.id], "a=\(a.documentIDs.count) b=\(b.documentIDs.count)")
+        check("sourceKeepsShowing", a.primaryID != nil && a.primaryID != t2.id && b.primaryID == t2.id)
+
+        // Split: tapping the other pane's tab focuses it there; a new one goes to the focused pane.
+        model.activate(t1, in: a, pane: .primary)
+        model.activate(t3, in: a, pane: .secondary)
+        check("splitOpened", a.primaryID == t1.id && a.secondaryID == t3.id)
+        model.activate(t1, in: a)
+        check("tapOtherPaneFocuses", a.primaryID == t1.id && a.secondaryID == t3.id && a.focusedPane == .primary)
+        a.focusedPane = .secondary
+        let t4 = model.newDocument(text: "four", name: "T4", in: a)
+        check("tapOpensInFocusedPane", a.primaryID == t1.id && a.secondaryID == t4.id, "p=\(a.primaryID == t1.id) s=\(a.secondaryID == t4.id)")
+
+        // Closing the first pane's document: the second takes over.
+        model.close(t1)
+        check("closeKeepsOtherPane", a.primaryID == t4.id && !a.documentIDs.contains(t1.id))
+
+        let draft = model.newDocument(text: "unsaved words", name: "Draft", in: a)
+        check("closeAsksForNewFile", model.closingLosesWork(draft))
+
+        for document in [t2, t3, t4, draft] { model.close(document) }
+        check("windowsEmptied", a.documentIDs.isEmpty && b.documentIDs.isEmpty)
+        if let original { model.focusedWindow = original }
+    }
+
+    private static func report(offset: CGFloat, bottom: CGFloat, content: CGFloat, user: Bool = true) -> ScrollReport {
+        ScrollReport(offset: offset, top: 0, bottom: bottom, userDriven: user, contentHeight: content)
+    }
+
+    private static func bars() {
+        // Short content: 860 pt in a 600 pt view, 830 pt once the bars hide.
+        let short = BarVisibility()
+        var changes = 0
+        var wasHidden = false
+        for step in 0..<40 {
+            let hidden = short.hidden
+            let viewport: CGFloat = hidden ? 830 : 600
+            let bottom = max(0, 860 - viewport)
+            // The user drags down and back up, over and over.
+            let offset = CGFloat(step % 10) * 26
+            short.scrolled(report(offset: min(offset, bottom), bottom: bottom, content: 860))
+            if short.hidden != wasHidden { changes += 1; wasHidden = short.hidden }
+        }
+        check("shortContentNoFlicker", changes <= 2, "changes=\(changes)")
+
+        // Long enough content: hiding moves the end up; staying near the end must not bring the bars back.
+        let long = BarVisibility()
+        for offset in stride(from: CGFloat(0), through: 780, by: 20) {
+            let bottom: CGFloat = long.hidden ? 570 : 800
+            long.scrolled(report(offset: offset, bottom: bottom, content: 1400))
+        }
+        long.scrolled(report(offset: 780, bottom: 570, content: 1400))
+        long.scrolled(report(offset: 760, bottom: 570, content: 1400))
+        check("hiddenAtEndStaysHidden", long.hidden)
+        long.scrolled(report(offset: 400, bottom: 570, content: 1400))
+        check("scrollUpReveals", !long.hidden)
+    }
+
+    private static func scripts() {
+        let life = (try? String(contentsOf: documents.appendingPathComponent("life/life.html"), encoding: .utf8)) ?? "<script></script>"
+        check("scriptsFound", PreviewView.containsScripts(life))
+        check("handlerFound", PreviewView.containsScripts("<a href=\"#\" onclick=\"go()\">x</a>"))
+        check("plainHTMLNoScripts", !PreviewView.containsScripts("<h1>Title</h1><p>Some text about online events.</p>"))
+    }
+
+    /// Opens 40 files at once, as the file picker does, and measures how long the UI stood still.
+    private static func batchOpen(_ model: AppModel) {
+        let folder = documents.appendingPathComponent("batch", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let body = String(repeating: "func step(_ value: Int) -> Int { value * 2 + 1 }\n", count: 800)
+        var urls: [URL] = []
+        for index in 1...40 {
+            let url = folder.appendingPathComponent(String(format: "file%02d.swift", index))
+            try? body.write(to: url, atomically: true, encoding: .utf8)
+            urls.append(url)
+        }
+        let window = model.focusedWindow
+        let before = window?.documentIDs.count ?? 0
+        var maxTotal = 0
+        let poll = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+            if let loading = model.loading { maxTotal = max(maxTotal, loading.total) }
+        }
+        monitor.start()
+        let start = CFAbsoluteTimeGetCurrent()
+        for (index, url) in urls.enumerated() { model.open(url, activate: index == urls.count - 1, in: window) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            poll.invalidate()
+            monitor.stop()
+            lines.append(String(format: "batch open: longest stall %.0f ms, %.1f s total window", monitor.longest * 1000, CFAbsoluteTimeGetCurrent() - start))
+            check("batchAllOpen", (window?.documentIDs.count ?? 0) - before == 40, "\((window?.documentIDs.count ?? 0) - before)")
+            check("batchProgress", maxTotal >= 20, "maxTotal=\(maxTotal)")
+            check("batchStall<250ms", monitor.longest < 0.25, String(format: "%.0f ms", monitor.longest * 1000))
+            check("batchDone", model.loading == nil)
+            model.saveSession()
+            write("feedback.txt")
+        }
+    }
+}
+
+extension ScrollReport {
+    init(offset: CGFloat, top: CGFloat, bottom: CGFloat, userDriven: Bool, contentHeight: CGFloat) {
+        self.offset = offset
+        self.top = top
+        self.bottom = bottom
+        self.userDriven = userDriven
+        self.contentHeight = contentHeight
+    }
+}
+#endif

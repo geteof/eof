@@ -133,6 +133,19 @@ struct RootView: View {
         guard model.windows.count == 1 else { return }
         model.focusedWindow = window
         #if DEBUG
+        if FeedbackCheck.showsSettings {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showSettings = true }
+        }
+        if FeedbackCheck.closePromptRequested {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let draft = model.newDocument(text: "Notes from the meeting\n- check the drag between windows\n", in: window)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.requestClose(draft) }
+            }
+        }
+        if FeedbackCheck.restoreRequested { FeedbackCheck.startRestoreCheck(model) }
+        if FeedbackCheck.isRequested {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FeedbackCheck.run(model) }
+        }
         if DebugLaunch.isActive {
             DebugLaunch.open(in: model)
             if DebugLaunch.showsSidebar {
