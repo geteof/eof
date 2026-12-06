@@ -204,13 +204,24 @@ private struct ThemePreview: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The theme's name, the light and dark switch, and the button that folds the preview.
+    /// The theme's name, the light and dark switch, and the button that folds the preview. On a
+    /// narrow screen the name gives way; the Theme section below shows it too.
     private func controls(_ theme: EditorTheme) -> some View {
+        ViewThatFits(in: .horizontal) {
+            controlRow(theme, showsName: true)
+            controlRow(theme, showsName: false)
+        }
+    }
+
+    private func controlRow(_ theme: EditorTheme, showsName: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(verbatim: theme.name)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if showsName {
+                Text(verbatim: theme.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             Picker("Preview", selection: $dark) {
                 Text("Light").tag(false)
                 Text("Dark").tag(true)
@@ -228,7 +239,7 @@ private struct ThemePreview: View {
             }
             .accessibilityLabel(collapsed ? Text("Show Preview") : Text("Hide Preview"))
         }
-        .padding(.leading, collapsed ? 0 : 10)
+        .padding(.leading, collapsed || !showsName ? 0 : 10)
         .padding(.trailing, collapsed ? 0 : 2)
         .padding(.vertical, collapsed ? 0 : 2)
         .background {
