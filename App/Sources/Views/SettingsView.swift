@@ -133,7 +133,7 @@ struct SettingsView: View {
                 VStack(spacing: 0) {
                     ThemePreview(dark: $previewDark)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 8)
                     Divider()
                 }
                 .background(.bar)
@@ -168,45 +168,79 @@ private struct ThemePreview: View {
 
     private typealias Piece = (text: String, kind: HighlightKind?)
 
-    /// Lines of Swift: the indent level and the colour role of each piece.
+    /// Lines of Swift: the indent level and the colour role of each piece. Few, so the preview
+    /// leaves room for the settings, yet enough to show indentation, the current line and wrapping.
     private static let lines: [(indent: Int, pieces: [Piece])] = [
-        (0, [("// EOF", .comment)]),
-        (0, [("func", .keyword), (" ", nil), ("greet", .function), ("(_ name: ", nil), ("String", .type), (") -> ", nil), ("String", .type), (" {", nil)]),
-        (1, [("let", .keyword), (" count = ", nil), ("42", .number)]),
+        (0, [("func", .keyword), (" ", nil), ("greet", .function), ("(_ name: ", nil), ("String", .type), (") {", nil)]),
+        (1, [("let", .keyword), (" count = ", nil), ("42", .number), (" // EOF", .comment)]),
         (1, [("if", .keyword), (" count > ", nil), ("0", .number), (" {", nil)]),
-        (2, [("return", .keyword), (" ", nil), ("\"Hello, \\(name)! A long line shows how wrapping works.\"", .string)]),
+        (2, [("print", .function), ("(", nil), ("\"Hello, \\(name)! A long line shows how wrapping works.\"", .string), (")", nil)]),
         (1, [("}", nil)]),
-        (1, [("return", .keyword), (" name", nil)]),
-        (0, [("}", nil)]),
     ]
 
     /// The line drawn as the one with the caret.
-    private static let currentLine = 2
+    private static let currentLine = 1
+
+    /// Folded to a thin bar, for people who know their settings. Remembered.
+    @AppStorage("settingsPreviewCollapsed") private var collapsed = false
 
     var body: some View {
         let theme = settings.theme(dark: dark)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(verbatim: theme.name)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("Preview", selection: $dark) {
-                    Text("Light").tag(false)
-                    Text("Dark").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
+        Group {
+            if collapsed {
+                controls(theme)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                code(theme)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: theme.background), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.5)))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    // The last line is short, so the controls sit beside it without covering code.
+                    .overlay(alignment: .bottomTrailing) {
+                        controls(theme)
+                            .padding(6)
+                    }
+                    .environment(\.colorScheme, theme.isDark ? .dark : .light)
             }
-            code(theme)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: theme.background), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(uiColor: .separator).opacity(0.5)))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .environment(\.colorScheme, theme.isDark ? .dark : .light)
         }
+        .animation(.snappy(duration: 0.2), value: collapsed)
         .accessibilityElement(children: .contain)
+    }
+
+    /// The theme's name, the light and dark switch, and the button that folds the preview.
+    private func controls(_ theme: EditorTheme) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: theme.name)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Picker("Preview", selection: $dark) {
+                Text("Light").tag(false)
+                Text("Dark").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .fixedSize()
+            Button {
+                collapsed.toggle()
+            } label: {
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(collapsed ? Text("Show Preview") : Text("Hide Preview"))
+        }
+        .padding(.leading, collapsed ? 0 : 10)
+        .padding(.trailing, collapsed ? 0 : 2)
+        .padding(.vertical, collapsed ? 0 : 2)
+        .background {
+            if !collapsed {
+                Capsule().fill(.regularMaterial)
+            }
+        }
     }
 
     private var fontSize: Double { min(settings.fontSize, 22) }

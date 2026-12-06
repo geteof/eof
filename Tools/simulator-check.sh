@@ -48,5 +48,28 @@ run 08-short-file 6 -open project/src/app.js -selftest
 cp "$docs/selftest.txt" "$out/" 2> /dev/null
 xcrun simctl terminate "$udid" "$bid" 2> /dev/null
 
+xcrun simctl shutdown "$udid" 2> /dev/null
+
+# Settings on an iPad as well: its sheet is shorter for its width than a phone's screen.
+ipad=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = [d for runtime, list in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in list]
+pads = [d for d in devices if d["name"].startswith("iPad")]
+print(pads[-1]["udid"] if pads else "")')
+if [ -n "$ipad" ]; then
+  udid="$ipad"
+  xcrun simctl list devices | grep "$udid" >> "$out/device.txt"
+  xcrun simctl boot "$udid"
+  xcrun simctl bootstatus "$udid" -b > /dev/null
+  xcrun simctl install "$udid" "$app"
+  docs="$(xcrun simctl get_app_container "$udid" "$bid" data)/Documents"
+  mkdir -p "$docs"
+  cp -R Samples/* "$docs/"
+  xcrun simctl ui "$udid" appearance dark
+  run 09-ipad-settings-dark 10 -settings
+  xcrun simctl terminate "$udid" "$bid" 2> /dev/null
+  xcrun simctl shutdown "$udid" 2> /dev/null
+fi
+
 for f in "$out"/*.txt; do echo "== $f"; cat "$f"; echo; done
 grep -q "RESULT ALL PASSED" "$out/feedback.txt" && grep -q "RESULT ALL PASSED" "$out/restore.txt"
