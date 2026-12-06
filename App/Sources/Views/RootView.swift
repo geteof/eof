@@ -147,6 +147,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FeedbackCheck.run(model) }
         }
         if DebugLaunch.isActive {
+            model.skipSessionRestore()
             DebugLaunch.open(in: model)
             if DebugLaunch.showsSidebar {
                 // Files load asynchronously and each one shows the editor, so wait for them first.

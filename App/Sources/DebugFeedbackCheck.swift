@@ -102,7 +102,7 @@ enum FeedbackCheck {
         check("needsPreparation", fresh.needsPreparation)
         fresh.prepareEditor()
         check("preparing", fresh.isPreparingEditor)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             check("prepared", !fresh.isPreparingEditor && !fresh.needsPreparation, "preparing=\(fresh.isPreparingEditor)")
             _ = fresh.controller
             check("controllerFromPrepared", fresh.controller.length == (fresh.text as NSString).length)

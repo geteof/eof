@@ -378,8 +378,9 @@ final class AppModel: ObservableObject {
     func saveSession() {
         sessionSaveWork?.cancel()
         sessionSaveWork = nil
-        // Until the last session is back, saving would replace it with what is open so far.
-        guard !isRestoring else { return }
+        // Until the last session is back, saving would replace it with what is open so far. The
+        // scene can go inactive at launch, before the window has even asked for the session.
+        guard didRestore, !isRestoring else { return }
         var entries: [Session.Entry] = []
         var active: Int?
         // Window by window, so tabs come back in the order the user arranged them.
@@ -405,6 +406,11 @@ final class AppModel: ObservableObject {
     }
 
     private var didRestore = false
+
+    /// For launches that open their own files instead of the last session: saving may start.
+    func skipSessionRestore() {
+        didRestore = true
+    }
     private var isRestoring = false
     #if DEBUG
     /// Session reads and writes, for the -restorecheck report.
