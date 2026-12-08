@@ -25,6 +25,12 @@ enum FileKind {
         return (viewable + opaque).contains { type.conforms(to: $0) }
     }
 
+    /// True for pictures that can be shown in the app's own image viewer (SVG is text with a preview).
+    static func isImage(_ url: URL) -> Bool {
+        guard let type = type(url) else { return false }
+        return !type.conforms(to: .svg) && type.conforms(to: .image)
+    }
+
     /// True when the system previewer shows the file's content. Quick Look accepts nearly every
     /// file, but for an archive or an unknown binary it only draws an icon and a name, so the
     /// decision is made from the type first.
@@ -40,26 +46,20 @@ enum FileKind {
     }
 }
 
-/// The system's Quick Look viewer, embedded as the document's content: images, PDF, audio, video,
-/// Office and iWork documents, 3D models and whatever else iOS can show.
+/// The system's Quick Look viewer, embedded as the document's content: audio, video, Office and
+/// iWork documents, 3D models and files the app's own PDF or image viewers cannot open.
 struct QuickLookView: UIViewControllerRepresentable {
     let url: URL
-    /// A tap on the preview: shows or hides the bars. Quick Look draws in another process; the
-    /// tap is seen by this app's view that holds it.
-    var onTap: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(url: url) }
 
     func makeUIViewController(context: Context) -> QLPreviewController {
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
-        context.coordinator.barTap.action = onTap
-        context.coordinator.barTap.attach(to: controller.view)
         return controller
     }
 
     func updateUIViewController(_ controller: QLPreviewController, context: Context) {
-        context.coordinator.barTap.action = onTap
         guard context.coordinator.source != url else { return }
         context.coordinator.prepare(url)
         controller.reloadData()
@@ -74,7 +74,6 @@ struct QuickLookView: UIViewControllerRepresentable {
         private var item: URL
         private var isScoped = false
         private var temporaryFolder: URL?
-        let barTap = BarTap()
 
         init(url: URL) {
             source = url

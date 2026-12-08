@@ -85,6 +85,7 @@ struct PDFPreview: View {
     let url: URL
     let onScroll: (ScrollReport) -> Void
     let onTap: () -> Void
+    var onFallback: ((Bool) -> Void)?
     @State private var document: PDFDocument?
     @State private var failed = false
 
@@ -92,12 +93,18 @@ struct PDFPreview: View {
         if let document {
             PDFDocumentView(document: document, onScroll: onScroll, onTap: onTap)
         } else if failed {
-            QuickLookView(url: url, onTap: onTap)
+            QuickLookView(url: url)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task {
-                    if let loaded = PDFDocumentView.load(url) { document = loaded } else { failed = true }
+                .task(id: url) {
+                    if let loaded = PDFDocumentView.load(url) {
+                        document = loaded
+                        onFallback?(false)
+                    } else {
+                        failed = true
+                        onFallback?(true)
+                    }
                 }
         }
     }

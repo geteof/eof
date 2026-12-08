@@ -39,6 +39,9 @@ struct EditorScreen: View {
     /// The HTML page has scripts, and the user has not said whether they may run.
     @State private var askToRunScripts = false
     @State private var showHex = false
+    /// True when the PDF or image viewer could not decode the file and fell back to Quick Look.
+    @State private var usingQuickLookFallback = false
+    @State private var isWideForSideBySide = false
     @StateObject private var bars = BarVisibility()
     @State private var sheet: EditorSheet?
     @State private var showGoToLine = false
@@ -79,38 +82,72 @@ struct EditorScreen: View {
         return viewMode == .sideBySide && !sideBySide ? .preview : viewMode
     }
 
+    /// True when the active content cannot exit Full Screen on a single tap (Quick Look draws in
+    /// another process; an HTML page with scripts running owns taps itself).
+    private func needsFullScreenExitButton(sideBySide: Bool) -> Bool {
+        if document.isBinary {
+            guard !showHex, let url = document.url else { return false }
+            if url.pathExtension.lowercased() == "pdf" || FileKind.isImage(url) {
+                return usingQuickLookFallback
+            }
+            return FileKind.canPreview(url)
+        }
+        return shownMode(sideBySide: sideBySide) == .preview && previewAllowsJavaScript && !isMarkdown
+    }
+
     var body: some View {
-        GeometryReader { proxy in
-            let sideBySide = proxy.size.width >= 700
-            VStack(spacing: 0) {
-                if window.documentIDs.count > 1, !bars.hidden {
-                    TabStrip()
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    Divider()
-                }
-                if let notice = document.notice {
-                    NoticeBar(text: notice) { document.notice = nil }
-                    Divider()
-                }
-                if showFind, !document.isBinary {
-                    FindBar(document: document, withReplace: $findWithReplace) { showFind = false }
-                    Divider()
-                }
-                content(sideBySide: sideBySide)
-                if !bars.hidden {
-                    Divider()
-                    StatusBar(document: document, status: document.status, sheet: $sheet, viewMode: canPreview ? modeBinding(sideBySide: sideBySide) : nil, allowsSideBySide: sideBySide,
-                              onFind: findInStatusBar ? { toggleFind(replace: false) } : nil) {
-                        goToLineText = ""
-                        showGoToLine = true
+        ZStack(alignment: .topTrailing) {
+            GeometryReader { proxy in
+                let sideBySide = proxy.size.width >= 700
+                VStack(spacing: 0) {
+                    if window.documentIDs.count > 1, !bars.hidden {
+                        TabStrip()
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        Divider()
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if let notice = document.notice {
+                        NoticeBar(text: notice) { document.notice = nil }
+                        Divider()
+                    }
+                    if showFind, !document.isBinary {
+                        FindBar(document: document, withReplace: $findWithReplace) { showFind = false }
+                        Divider()
+                    }
+                    content(sideBySide: sideBySide)
+                    if !bars.hidden {
+                        Divider()
+                        StatusBar(document: document, status: document.status, sheet: $sheet, viewMode: canPreview ? modeBinding(sideBySide: sideBySide) : nil, allowsSideBySide: sideBySide,
+                                  onFind: findInStatusBar ? { toggleFind(replace: false) } : nil) {
+                            goToLineText = ""
+                            showGoToLine = true
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .onAppear { isWideForSideBySide = sideBySide }
+                .onChange(of: sideBySide) { _, wide in isWideForSideBySide = wide }
+            }
+            // With the bars away, the text runs under the clock and down to the screen's bottom edge,
+            // as a page does in Safari.
+            .ignoresSafeArea(.container, edges: bars.hidden ? [.top, .bottom] : [])
+
+            if bars.hidden, needsFullScreenExitButton(sideBySide: isWideForSideBySide) {
+                Button {
+                    bars.reveal()
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color(uiColor: .separator).opacity(0.4)))
+                }
+                .accessibilityLabel(Text("Exit Full Screen"))
+                .padding(.top, 8)
+                .padding(.trailing, 16)
+                .transition(.opacity)
             }
         }
-        // With the bars away, the text runs under the clock and down to the screen's bottom edge,
-        // as a page does in Safari.
-        .ignoresSafeArea(.container, edges: bars.hidden ? [.top, .bottom] : [])
         .navigationTitle(document.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { titleMenu }
@@ -195,6 +232,7 @@ struct EditorScreen: View {
         .onChange(of: document.language) { _, _ in
             if !canPreview { document.viewMode = .source }
         }
+        .onChange(of: document.url) { _, _ in usingQuickLookFallback = false }
         .onChange(of: viewMode) { _, _ in checkScripts() }
     }
 
@@ -205,15 +243,19 @@ struct EditorScreen: View {
         if document.isBinary {
             if let url = document.url, !showHex, url.pathExtension.lowercased() == "pdf" {
                 PDFPreview(url: url, onScroll: { [bars, settings] report in
-                    guard settings.hideBarsOnScroll else { return }
-                    bars.scrolled(report)
-                }, onTap: { [bars] in bars.toggle() })
+                    bars.scrolled(report, allowHide: settings.hideBarsOnScroll)
+                }, onTap: { [bars] in bars.toggle() }, onFallback: { usingQuickLookFallback = $0 })
+                .id(url)
+            } else if let url = document.url, !showHex, FileKind.isImage(url) {
+                ImagePreview(url: url, onScroll: { [bars, settings] report in
+                    bars.scrolled(report, allowHide: settings.hideBarsOnScroll)
+                }, onTap: { [bars] in bars.toggle() }, onFallback: { usingQuickLookFallback = $0 })
                 .id(url)
             } else if let url = document.url, !showHex, FileKind.canPreview(url) {
-                QuickLookView(url: url, onTap: { [bars] in bars.toggle() })
+                QuickLookView(url: url)
                     .id(url)
             } else if let data = document.binary {
-                HexView(data: data)
+                HexView(data: data, onTap: { [bars] in bars.toggle() })
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -266,8 +308,7 @@ struct EditorScreen: View {
                 document: document,
                 allowsJavaScript: previewAllowsJavaScript,
                 onScroll: { [bars, settings] report in
-                    guard settings.hideBarsOnScroll else { return }
-                    bars.scrolled(report)
+                    bars.scrolled(report, allowHide: settings.hideBarsOnScroll)
                 },
                 // A page whose scripts run uses taps itself (buttons, drawing), so a tap is left to it.
                 onTap: previewAllowsJavaScript && !isMarkdown ? nil : { [bars] in bars.toggle() }
@@ -295,8 +336,14 @@ struct EditorScreen: View {
     /// asking for the editor builds it, which for a long text must wait for the background parse.
     private func connectEditor() {
         document.controller.onScroll = { [bars, settings] report in
-            guard settings.hideBarsOnScroll else { return }
-            bars.scrolled(report)
+            bars.scrolled(report, allowHide: settings.hideBarsOnScroll)
+        }
+        document.controller.onTap = { [bars, document] in
+            if document.isReadOnly {
+                bars.toggle()
+            } else if bars.hidden {
+                bars.reveal()
+            }
         }
         // Weak, so a closed window is not kept alive by a document it once showed.
         let ownWindow = window
@@ -311,7 +358,8 @@ struct EditorScreen: View {
         EditorHost(
             document: document,
             isDark: colorScheme == .dark,
-            settingsStamp: settings.editorStamp ^ document.indent.width ^ (document.indent.usesTabs ? 1 << 19 : 0) ^ (document.isReadOnly ? 1 << 20 : 0)
+            settingsStamp: settings.editorStamp ^ document.indent.width ^ (document.indent.usesTabs ? 1 << 19 : 0) ^ (document.isReadOnly ? 1 << 20 : 0),
+            barsHidden: bars.hidden
         )
         .background(Color(uiColor: settings.theme(dark: colorScheme == .dark).background).ignoresSafeArea(.container, edges: .horizontal))
         .onAppear(perform: connectEditor)
@@ -506,8 +554,10 @@ struct EditorScreen: View {
             }
         }
         Section {
-            // Leaves with a tap on a preview or picture, a pull down, or scrolling back to the top.
+            // Leaves with a tap on the content, a pull down, scrolling back up, or the corner exit
+            // button on Quick Look and scripted HTML previews.
             Button {
+                if !bars.hidden { document.resignFocus() }
                 bars.toggle()
             } label: {
                 Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")

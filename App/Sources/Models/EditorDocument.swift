@@ -158,6 +158,9 @@ final class EditorDocument: ObservableObject, Identifiable {
 
     var text: String { controllerStorage?.text ?? pendingText }
 
+    /// Dismisses the keyboard if this document already built its editor.
+    func resignFocus() { controllerStorage?.resignFocus() }
+
     /// True when showing the editor now would parse a long text on the main thread.
     var needsPreparation: Bool {
         controllerStorage == nil && preparedState == nil && !isBinary && !preparationDiscarded

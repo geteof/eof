@@ -5,6 +5,7 @@ import EOFCore
 /// eight on a narrow screen, so nothing runs off the side.
 struct HexView: View {
     let data: Data
+    var onTap: (() -> Void)?
 
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     /// Measured, not assumed: a guess that is slightly too small cuts the last byte off every row.
@@ -19,6 +20,8 @@ struct HexView: View {
     var body: some View {
         if data.isEmpty {
             ContentUnavailableView("Empty File", systemImage: "doc")
+                .contentShape(Rectangle())
+                .onTapGesture { onTap?() }
         } else {
             GeometryReader { proxy in
                 let bytesPerRow = proxy.size.width >= HexView.width(bytesPerRow: 16) ? 16 : 8
@@ -47,6 +50,7 @@ struct HexView: View {
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 18)
                 .id(bytesPerRow)
+                .simultaneousGesture(TapGesture().onEnded { onTap?() })
             }
         }
     }

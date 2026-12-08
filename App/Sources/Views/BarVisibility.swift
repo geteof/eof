@@ -51,13 +51,16 @@ final class BarVisibility: ObservableObject {
     private var tooShortHeight: CGFloat?
     /// The content does not scroll far enough for scrolling to change the bars.
     private var isShort = false
+    /// Last reported scroll offset, so entering Full Screen by tap or menu anchors where the user is.
+    private var lastOffset: CGFloat = 0
     /// How far a drag on short content must travel to hide or show the bars.
     private let dragToToggle: CGFloat = 40
 
-    func scrolled(_ report: ScrollReport) {
+    func scrolled(_ report: ScrollReport, allowHide: Bool = true) {
         let top = report.top
         // Past the end the content bounces back up; that is not the user scrolling up.
         let offset = min(report.offset, report.bottom)
+        lastOffset = offset
         let userDriven = report.userDriven
         #if DEBUG
         lastScroll = "offset=\(Int(offset)) top=\(Int(top)) bottom=\(Int(report.bottom)) user=\(userDriven)"
@@ -72,18 +75,15 @@ final class BarVisibility: ObservableObject {
         isShort = room < (hidden ? roomToStayHidden : roomToHide) || tooShortHeight != nil
         if isShort {
             if let drag = report.dragTranslation {
-                if drag < -dragToToggle { set(true) } else if drag > dragToToggle { reveal() }
+                if drag < -dragToToggle, allowHide { set(true) } else if drag > dragToToggle { reveal() }
             }
             anchor = offset
             return
         }
         // On longer content the scrolling itself decides; the end of a drag adds nothing.
         guard report.dragTranslation == nil else { return }
-        if offset <= top + 4 {
-            reveal()
-            anchor = offset
-            return
-        }
+        // Hiding or showing the bars resizes the scroll view and triggers a layout scroll at
+        // offset 0; ignoring non-user scrolls keeps Full Screen from undoing itself at the top.
         guard userDriven else {
             anchor = offset
             return
@@ -94,14 +94,25 @@ final class BarVisibility: ObservableObject {
             // anchor past the new end would read as the user scrolling up, and bring the bars back.
             anchor = min(anchor, report.bottom)
             if offset > anchor { anchor = offset }
+            // Scrolling back up to the top (or pulling down past the top) brings the bars back;
+            // scrolling down from the top after entering Full Screen keeps them hidden.
+            if (offset <= top + 4 && offset < anchor) || offset < top - 4 {
+                reveal()
+                anchor = offset
+                return
+            }
             if anchor - offset > threshold { reveal(); anchor = offset }
         } else {
+            if offset <= top + 4 {
+                anchor = offset
+                return
+            }
             if offset < anchor { anchor = offset }
-            if offset - anchor > threshold { set(true); anchor = offset }
+            if allowHide, offset - anchor > threshold { set(true); anchor = offset }
         }
     }
 
-    /// Hides the bars, or brings them back: a tap on a preview or image, or the Full Screen command.
+    /// Hides the bars, or brings them back: a tap on a preview, PDF, picture or text, or the Full Screen command.
     func toggle() {
         if hidden { reveal() } else { set(true) }
     }
@@ -131,6 +142,7 @@ final class BarVisibility: ObservableObject {
 
     private func set(_ value: Bool) {
         guard hidden != value else { return }
+        if value { anchor = lastOffset }
         #if DEBUG
         BarVisibility.log.append("\(value ? "hide" : "show") after \(lastScroll)")
         #endif
@@ -138,10 +150,13 @@ final class BarVisibility: ObservableObject {
     }
 }
 
-/// A single tap that toggles the bars on a preview, PDF or picture. It works alongside the view's
-/// own gestures, and waits for their double taps (zoom) to fail first.
+/// A single tap that toggles the bars on a preview, PDF, picture or editor. It works alongside
+/// the view's own gestures, and waits for their single-finger double taps (zoom, word selection)
+/// to fail first.
 final class BarTap: NSObject, UIGestureRecognizerDelegate {
     var action: (() -> Void)?
+    /// Optional gate checked when a touch starts; defaults to requiring a non-nil `action`.
+    var shouldBegin: (() -> Bool)?
     private let recognizer = UITapGestureRecognizer()
 
     func attach(to view: UIView) {
@@ -158,12 +173,23 @@ final class BarTap: NSObject, UIGestureRecognizerDelegate {
         action?()
     }
 
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard action != nil else { return false }
+        return shouldBegin?() ?? true
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         true
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        guard let tap = other as? UITapGestureRecognizer, tap !== gestureRecognizer else { return false }
+        return tap.numberOfTapsRequired == 2 && tap.numberOfTouchesRequired == 1
+    }
+
     private static func doubleTaps(in view: UIView) -> [UITapGestureRecognizer] {
-        let own = (view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }.filter { $0.numberOfTapsRequired == 2 }
+        let own = (view.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
+            .filter { $0.numberOfTapsRequired == 2 && $0.numberOfTouchesRequired == 1 }
         return own + view.subviews.flatMap(doubleTaps(in:))
     }
 }

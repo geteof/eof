@@ -61,6 +61,17 @@ final class EditorController: NSObject, TextViewDelegate, UIScrollViewDelegate, 
     /// Called on every scroll with the offset, the top of the content and whether the user is
     /// dragging or flinging (rather than the view scrolling to follow the caret).
     var onScroll: ((ScrollReport) -> Void)?
+    /// Called on a single tap in read-only mode, or while the bars are hidden and not editing.
+    var onTap: (() -> Void)? {
+        didSet { barTap.action = onTap }
+    }
+    /// True while the screen's bars are hidden; pauses tap-to-edit so a tap reveals the bars
+    /// instead of opening the keyboard.
+    var barsHidden = false {
+        didSet { if oldValue != barsHidden { syncEditable() } }
+    }
+    private var documentEditable = true
+    private let barTap = BarTap()
     private var theme: RunestoneTheme
     private var appliedStamp: Int?
     private var isReplacingProgrammatically = false
@@ -122,6 +133,12 @@ final class EditorController: NSObject, TextViewDelegate, UIScrollViewDelegate, 
         textView.showMenuAfterNavigatingToHighlightedRange = false
         textView.isFindInteractionEnabled = false
         textView.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:))))
+        barTap.shouldBegin = { [weak self] in
+            guard let self else { return false }
+            if !self.documentEditable { return true }
+            return self.barsHidden && !self.textView.isEditing
+        }
+        barTap.attach(to: textView)
         load(state ?? EditorController.makeState(
             text: text, language: document.language, filename: document.name,
             highlighting: document.highlightingEnabled, theme: theme
@@ -297,9 +314,15 @@ final class EditorController: NSObject, TextViewDelegate, UIScrollViewDelegate, 
     }
 
     func setEditable(_ editable: Bool) {
-        guard textView.isEditable != editable else { return }
-        textView.isEditable = editable
-        textView.inputAccessoryView = settings.showAccessoryBar && editable ? accessory.view : nil
+        documentEditable = editable
+        syncEditable()
+    }
+
+    private func syncEditable() {
+        let effective = documentEditable && (!barsHidden || textView.isEditing)
+        guard textView.isEditable != effective else { return }
+        textView.isEditable = effective
+        textView.inputAccessoryView = settings.showAccessoryBar && effective ? accessory.view : nil
         textView.reloadInputViews()
     }
 
@@ -365,8 +388,16 @@ final class EditorController: NSObject, TextViewDelegate, UIScrollViewDelegate, 
         onScroll?(ScrollReport.dragEnded(scrollView))
     }
 
+    func textViewShouldBeginEditing(_ textView: TextView) -> Bool {
+        !barsHidden
+    }
+
     func textViewDidBeginEditing(_ textView: TextView) {
         onFocus?()
+    }
+
+    func textViewDidEndEditing(_ textView: TextView) {
+        syncEditable()
     }
 
     func textViewDidChangeSelection(_ textView: TextView) {
@@ -531,6 +562,7 @@ struct EditorHost: UIViewRepresentable {
     let isDark: Bool
     /// Changes whenever a setting that affects the editor changes.
     let settingsStamp: Int
+    let barsHidden: Bool
 
     final class Container: UIView {
         weak var controller: EditorController?
@@ -553,6 +585,7 @@ struct EditorHost: UIViewRepresentable {
 
     func updateUIView(_ container: Container, context: Context) {
         if container.controller !== document.controller { attach(to: container) }
+        document.controller.barsHidden = barsHidden
         document.controller.setEditable(!document.isReadOnly)
         document.controller.applyAppearance(dark: isDark)
         container.setNeedsLayout()
@@ -561,6 +594,7 @@ struct EditorHost: UIViewRepresentable {
     private func attach(to container: Container) {
         container.subviews.forEach { $0.removeFromSuperview() }
         let controller = document.controller
+        controller.barsHidden = barsHidden
         controller.view.removeFromSuperview()
         container.controller = controller
         container.addSubview(controller.view)

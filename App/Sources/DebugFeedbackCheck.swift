@@ -194,6 +194,29 @@ enum FeedbackCheck {
         check("hiddenAtEndStaysHidden", long.hidden)
         long.scrolled(report(offset: 400, bottom: 570, content: 1400))
         check("scrollUpReveals", !long.hidden)
+
+        // Entering Full Screen at the top of a scrollable document: the layout resize fires a
+        // non-user scroll at offset 0, which must not immediately undo Full Screen.
+        let atTop = BarVisibility()
+        atTop.scrolled(report(offset: 0, bottom: 800, content: 1400, user: false))
+        atTop.toggle()
+        atTop.scrolled(report(offset: 0, bottom: 570, content: 1400, user: false))
+        check("topFullScreenSurvivesLayoutScroll", atTop.hidden)
+        // Starting to scroll down from the top keeps Full Screen; pulling down past the top exits.
+        atTop.scrolled(report(offset: 2, bottom: 570, content: 1400, user: true))
+        check("topFullScreenSurvivesScrollDown", atTop.hidden)
+        atTop.scrolled(report(offset: -8, bottom: 570, content: 1400, user: true))
+        check("topFullScreenPullDownReveals", !atTop.hidden)
+
+        // With hide-on-scroll off, scrolling never hides the bars, but still reveals manual Full Screen.
+        let manual = BarVisibility()
+        manual.scrolled(report(offset: 0, bottom: 800, content: 1400, user: true), allowHide: false)
+        manual.scrolled(report(offset: 200, bottom: 800, content: 1400, user: true), allowHide: false)
+        check("allowHideFalseNeverHides", !manual.hidden)
+        manual.toggle()
+        check("manualToggleHides", manual.hidden)
+        manual.scrolled(report(offset: 120, bottom: 570, content: 1400, user: true), allowHide: false)
+        check("manualScrollUpReveals", !manual.hidden)
     }
 
     private static func scripts() {
