@@ -208,6 +208,7 @@ struct EditorScreen: View {
                 if document.isUntitled {
                     document.adopt(url: url)
                     model.saveSession()
+                    model.recordReviewAction()
                 } else {
                     model.open(url, in: window)
                 }
@@ -636,7 +637,9 @@ struct EditorScreen: View {
 
     private func saveNow() {
         if document.hasConflict { return }
-        try? document.save()
+        if (try? document.save()) != nil {
+            model.recordReviewAction()
+        }
     }
 
     private func beginExport() {

@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import EOFCore
 import UniformTypeIdentifiers
@@ -9,6 +10,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     /// The window's own width class. Inside the split view the sidebar column always reports
     /// compact, even on an iPad where the sidebar sits beside the editor.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -76,6 +78,7 @@ struct RootView: View {
             switch result {
             case .success(let url):
                 document.adopt(url: url)
+                model.recordReviewAction()
                 model.close(document)
             case .failure(let error):
                 model.alert = AppAlert(title: String(localized: "Could Not Save"), message: error.localizedDescription)
@@ -117,7 +120,31 @@ struct RootView: View {
                 model.adoptOrphans(into: window)
             }
         }
+        .onChange(of: model.reviewPromptRequestID) { _, id in
+            if id > 0 { scheduleReviewPrompt() }
+        }
         .onAppear(perform: start)
+    }
+
+    private var isAutomatedDebugLaunch: Bool {
+        #if DEBUG
+        return DebugLaunch.isActive || FeedbackCheck.isRequested || FeedbackCheck.restoreRequested
+            || FeedbackCheck.showsSettings || FeedbackCheck.closePromptRequested
+        #else
+        return false
+        #endif
+    }
+
+    /// Waits for a brief calm moment in the focused window before asking StoreKit for a rating.
+    private func scheduleReviewPrompt() {
+        guard !isAutomatedDebugLaunch else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard isFocusedWindow, scenePhase == .active,
+                  !showSettings, !isImporting, closeExportFile == nil,
+                  model.alert == nil, model.pendingClose == nil, !window.barsHidden,
+                  model.consumeReviewPrompt() else { return }
+            requestReview()
+        }
     }
 
     private func start() {
@@ -180,6 +207,7 @@ struct RootView: View {
         } else {
             document.hasConflict = false
             if (try? document.save()) != nil {
+                model.recordReviewAction()
                 model.close(document)
             } else {
                 model.alert = AppAlert(title: String(localized: "Could Not Save"), message: document.saveError ?? "")

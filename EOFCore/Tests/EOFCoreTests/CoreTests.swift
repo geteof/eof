@@ -462,3 +462,56 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(PreviewNavigationPolicy.decide(url: nil, isLinkActivated: true), .cancel)
     }
 }
+
+final class ReviewPromptPolicyTests: XCTestCase {
+    func testRequiresBothAgeAndActionThresholds() {
+        let day: TimeInterval = 86_400
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var policy = ReviewPromptPolicy()
+
+        XCTAssertTrue(policy.noteLaunch(now: start))
+        XCTAssertFalse(policy.noteLaunch(now: start.addingTimeInterval(day)))
+        XCTAssertFalse(policy.shouldPrompt(version: "1.0.4", now: start))
+
+        // Enough actions on day 1 must still wait for minimumDays.
+        for _ in 0..<ReviewPromptPolicy.minimumActions {
+            policy.recordAction(now: start.addingTimeInterval(day))
+        }
+        XCTAssertFalse(policy.shouldPrompt(version: "1.0.4", now: start.addingTimeInterval(day)))
+
+        // Crossing minimumDays with enough actions allows prompting.
+        let eligibleAt = start.addingTimeInterval(ReviewPromptPolicy.minimumDays * day)
+        XCTAssertTrue(policy.shouldPrompt(version: "1.0.4", now: eligibleAt))
+        XCTAssertFalse(policy.shouldPrompt(version: "", now: eligibleAt))
+
+        // Enough age without enough actions must not prompt.
+        var idle = ReviewPromptPolicy(firstSeen: start, completedActions: ReviewPromptPolicy.minimumActions - 1)
+        XCTAssertFalse(idle.shouldPrompt(version: "1.0.4", now: eligibleAt))
+        idle.recordAction(now: eligibleAt)
+        XCTAssertTrue(idle.shouldPrompt(version: "1.0.4", now: eligibleAt))
+    }
+
+    func testRespectsPerVersionAndCooldownLimits() throws {
+        let day: TimeInterval = 86_400
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let promptedAt = start.addingTimeInterval(3 * day)
+        var policy = ReviewPromptPolicy(firstSeen: start, completedActions: ReviewPromptPolicy.minimumActions)
+
+        XCTAssertTrue(policy.shouldPrompt(version: "1.0.4", now: promptedAt))
+        policy.markPrompted(version: "1.0.4", now: promptedAt)
+
+        // Never prompts again for the same version, even after the cooldown elapses.
+        let afterCooldown = promptedAt.addingTimeInterval((ReviewPromptPolicy.cooldownDays + 1) * day)
+        XCTAssertFalse(policy.shouldPrompt(version: "1.0.4", now: afterCooldown))
+
+        // A new version still waits for the cooldown window.
+        let duringCooldown = promptedAt.addingTimeInterval((ReviewPromptPolicy.cooldownDays - 1) * day)
+        XCTAssertFalse(policy.shouldPrompt(version: "1.0.5", now: duringCooldown))
+        XCTAssertTrue(policy.shouldPrompt(version: "1.0.5", now: afterCooldown))
+
+        // Persisted state round-trips through JSON cleanly.
+        let data = try JSONEncoder().encode(policy)
+        let decoded = try JSONDecoder().decode(ReviewPromptPolicy.self, from: data)
+        XCTAssertEqual(decoded, policy)
+    }
+}

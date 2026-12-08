@@ -46,6 +46,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var loading: LoadProgress?
     /// A document whose closing needs the user's confirmation because text would be lost.
     @Published var pendingClose: EditorDocument?
+    /// Increments once gentle usage thresholds are met so the focused window may ask StoreKit for a rating.
+    @Published private(set) var reviewPromptRequestID = 0
     /// The window the user last worked in. Opening a file or a new document lands here.
     weak var focusedWindow: WindowState?
     private var windowRefs: [WeakWindow] = []
@@ -58,6 +60,8 @@ final class AppModel: ObservableObject {
 
     private let settings = AppSettings.shared
     private let defaults = UserDefaults.standard
+    private var reviewPolicy = ReviewPromptPolicy()
+    private static let reviewPolicyKey = "reviewPromptPolicy"
     private var untitledCounter = 0
     private var loadingPaths = Set<String>()
     /// Files load one at a time, so several opened together appear in the order they were asked for.
@@ -127,6 +131,43 @@ final class AppModel: ObservableObject {
             // Earlier versions also remembered folders, which EOF no longer opens.
             recents = items.filter { !$0.isFolder }
         }
+        if let data = defaults.data(forKey: Self.reviewPolicyKey),
+           let stored = try? JSONDecoder().decode(ReviewPromptPolicy.self, from: data) {
+            reviewPolicy = stored
+        }
+        if reviewPolicy.noteLaunch(now: Date()) {
+            persistReviewPolicy()
+        }
+    }
+
+    // MARK: - In-app review prompt
+
+    private static var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
+    /// Counts a completed user action (opening or saving a file) towards the gentle rating prompt.
+    func recordReviewAction() {
+        let now = Date()
+        reviewPolicy.recordAction(now: now)
+        persistReviewPolicy()
+        if reviewPolicy.shouldPrompt(version: Self.appVersion, now: now) {
+            reviewPromptRequestID += 1
+        }
+    }
+
+    /// Consumes a pending review request so StoreKit is asked at most once per version and cooldown.
+    func consumeReviewPrompt() -> Bool {
+        let now = Date()
+        let version = Self.appVersion
+        guard reviewPolicy.shouldPrompt(version: version, now: now) else { return false }
+        reviewPolicy.markPrompted(version: version, now: now)
+        persistReviewPolicy()
+        return true
+    }
+
+    private func persistReviewPolicy() {
+        defaults.set(try? JSONEncoder().encode(reviewPolicy), forKey: Self.reviewPolicyKey)
     }
 
     // MARK: - Documents
@@ -201,6 +242,7 @@ final class AppModel: ObservableObject {
                         self.add(document.id, to: destination)
                     }
                     self.remember(url, bookmark: bookmark)
+                    self.recordReviewAction()
                     if let range { DispatchQueue.main.async { document.controller.select(range, focus: false) } }
                     self.scheduleSessionSave()
                 case .failure(let error):
