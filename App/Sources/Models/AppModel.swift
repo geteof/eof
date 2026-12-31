@@ -138,6 +138,10 @@ final class AppModel: ObservableObject {
         if reviewPolicy.noteLaunch(now: Date()) {
             persistReviewPolicy()
         }
+        // A file's edits moved to or out of a draft: the session must point at it before a crash.
+        NotificationCenter.default.addObserver(forName: EditorDocument.draftDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleSessionSave()
+        }
     }
 
     // MARK: - In-app review prompt
@@ -279,7 +283,8 @@ final class AppModel: ObservableObject {
 
     func close(_ document: EditorDocument) {
         document.autosave()
-        if document.isUntitled { document.discardDraft() }
+        // Closing is the user's choice; a prompt has already asked when that drops unsaved text.
+        document.discardDraft()
         guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
         documents.remove(at: index)
         for window in windows where window.documentIDs.contains(document.id) || window.shows(document.id) {
@@ -298,9 +303,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Closes the window's other tabs. Unsaved new files stay, since closing them would lose their text.
+    /// Closes the window's other tabs. Tabs whose text is not saved anywhere stay, since closing
+    /// them would lose it.
     func closeOthers(keeping document: EditorDocument, in window: WindowState) {
-        for other in documents(in: window) where other.id != document.id && !(other.isUntitled && other.isDirty) {
+        for other in documents(in: window) where other.id != document.id && !closingLosesWork(other) {
             close(other)
         }
     }
@@ -395,7 +401,7 @@ final class AppModel: ObservableObject {
             if let url = document.url {
                 if document.bookmark == nil { document.bookmark = FileAccess.bookmark(for: url) }
                 guard let bookmark = document.bookmark else { continue }
-                entries.append(Session.Entry(bookmark: bookmark, draftID: nil, name: document.name))
+                entries.append(Session.Entry(bookmark: bookmark, draftID: document.draftID, name: document.name))
             } else if let draftID = document.draftID {
                 entries.append(Session.Entry(bookmark: nil, draftID: draftID, name: document.name))
             } else {
@@ -443,9 +449,15 @@ final class AppModel: ObservableObject {
         let total = session.entries.count
         beginLoading(nil, count: total)
 
+        /// Edits to a file that were in a draft, not the file, when the app last stopped.
+        struct Draft { var id: String; var text: String }
         enum Restored {
-            case file(URL, LoadedFile, Data, PreparedEditorState?)
+            case file(URL, LoadedFile, Data, PreparedEditorState?, Draft?)
             case draft(Session.Entry, String, String)
+        }
+        func readDraft(_ id: String?) -> Draft? {
+            guard let id, let text = try? String(contentsOf: FileAccess.draftsDirectory.appendingPathComponent(id), encoding: .utf8) else { return nil }
+            return Draft(id: id, text: text)
         }
 
         loadQueue.async {
@@ -454,14 +466,15 @@ final class AppModel: ObservableObject {
                 if let bookmark = entry.bookmark, let url = FileAccess.resolve(bookmark), let loaded = try? LoadedFile.load(url, defaults: fallbacks) {
                     // Only the document that will be on screen is parsed ahead; the others are
                     // parsed when first shown, also away from the main thread.
+                    let draft = readDraft(entry.draftID)
                     var prepared: PreparedEditorState?
-                    if index == session.active, let text = loaded.text {
+                    if index == session.active, draft == nil, let text = loaded.text {
                         prepared = PreparedEditorState.prepare(
                             text: text, language: loaded.language, filename: url.lastPathComponent,
                             highlighting: (text as NSString).length <= LoadedFile.highlightLimit, theme: theme
                         )
                     }
-                    results[index] = .file(url, loaded, bookmark, prepared)
+                    results[index] = .file(url, loaded, bookmark, prepared, draft)
                 } else if let draftID = entry.draftID {
                     let file = FileAccess.draftsDirectory.appendingPathComponent(draftID)
                     results[index] = .draft(entry, draftID, (try? String(contentsOf: file, encoding: .utf8)) ?? "")
@@ -477,12 +490,13 @@ final class AppModel: ObservableObject {
                 for index in session.entries.indices {
                     var document: EditorDocument?
                     switch results[index] {
-                    case .file(let url, let loaded, let bookmark, let prepared):
+                    case .file(let url, let loaded, let bookmark, let prepared, let draft):
                         // Opened from another app while the session was still loading.
                         if self.documents.contains(where: { $0.url?.standardizedFileURL == url.standardizedFileURL }) { continue }
                         let file = EditorDocument(url: url, loaded: loaded)
                         file.preparedState = prepared
                         file.bookmark = bookmark
+                        if let draft { file.restoreDraft(id: draft.id, text: draft.text) }
                         document = file
                     case .draft(let entry, let draftID, let text):
                         let draft = EditorDocument(untitled: entry.name, draftID: draftID, text: text)

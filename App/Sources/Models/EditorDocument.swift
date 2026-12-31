@@ -108,8 +108,13 @@ final class EditorDocument: ObservableObject, Identifiable {
     @Published private(set) var isTooLargeToEdit = false
     @Published private(set) var highlightingEnabled = true
 
-    /// Identifies the autosaved copy of a document that has no file yet.
-    private(set) var draftID: String?
+    /// Identifies the autosaved copy of text that is nowhere else yet: a document with no file,
+    /// or a file's edits that were not written to it (autosave off, a conflict, a failed save).
+    /// The session keeps it, so a crash or power loss does not lose the text.
+    private(set) var draftID: String? {
+        didSet { if draftID != oldValue { NotificationCenter.default.post(name: EditorDocument.draftDidChange, object: self) } }
+    }
+    static let draftDidChange = Notification.Name("EditorDocument.draftDidChange")
     private(set) var fileDate: Date?
     private var pendingText: String
     /// Editor contents parsed while the file was loading, so that showing it does not block the UI.
@@ -268,6 +273,17 @@ final class EditorDocument: ObservableObject, Identifiable {
         }
         isDirty = false
         hasConflict = false
+        dropFileDraft()
+    }
+
+    /// Puts back edits to a file that a crash or power loss left only in their draft.
+    func restoreDraft(id: String, text: String) {
+        guard url != nil, !isBinary, !isTooLargeToEdit else { return }
+        draftID = id
+        pendingText = text
+        preparedState = nil
+        byteCount = text.utf8.count
+        isDirty = true
     }
 
     // MARK: - Editing
@@ -285,19 +301,17 @@ final class EditorDocument: ObservableObject, Identifiable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
-    /// Writes pending edits: to the file when there is one and autosave is on, otherwise to a draft.
+    /// Writes pending edits: to the file when there is one, autosave is on and the save works;
+    /// otherwise to a draft, so that they survive a crash.
     func autosave() {
         autosaveWork?.cancel()
         guard isDirty, !isBinary else { return }
-        if url != nil {
-            guard settings.autosave, !hasConflict else { return }
-            try? save()
-        } else {
-            saveDraft()
-        }
+        if url != nil, settings.autosave, !hasConflict, (try? save()) != nil { return }
+        saveDraft()
     }
 
     private func saveDraft() {
+        if draftID == nil { draftID = UUID().uuidString }
         guard let draftID else { return }
         let file = FileAccess.draftsDirectory.appendingPathComponent(draftID)
         try? Data(text.utf8).write(to: file, options: .atomic)
@@ -306,6 +320,13 @@ final class EditorDocument: ObservableObject, Identifiable {
     func discardDraft() {
         guard let draftID else { return }
         try? FileManager.default.removeItem(at: FileAccess.draftsDirectory.appendingPathComponent(draftID))
+    }
+
+    /// The file now holds what the editor shows, so its draft is no longer needed.
+    private func dropFileDraft() {
+        guard url != nil, draftID != nil else { return }
+        discardDraft()
+        draftID = nil
     }
 
     /// The bytes that saving would write, after the save-time clean-ups.
@@ -329,6 +350,7 @@ final class EditorDocument: ObservableObject, Identifiable {
             fileDate = FileAccess.modificationDate(url)
             isDirty = false
             saveError = nil
+            dropFileDraft()
         } catch {
             saveError = error.localizedDescription
             throw error
