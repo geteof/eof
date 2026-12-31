@@ -1,4 +1,4 @@
 {
-  "en-US": "EOF 1.0.4 (34). Adds a gentle, local-only in-app rating prompt after a few days of regular use (never on launch or while typing, and no data leaves your device). Also carries all 1.0.4 improvements: reliable single-tap and exit full-screen reading across text, previews, PDFs and images, native iPad Split View multi-window support, script confirmation on HTML previews, save prompts when closing unsaved files, a collapsible settings preview, and smoother session restore.",
-  "zh-Hans": "EOF 1.0.4 (34)。新增克制的纯本地应用内评分提示（仅在正常使用满 2 天且多次打开或保存文件后的空闲时机触发，绝不打断启动或输入，不联网不收集数据）。同时包含 1.0.4 全部改进：文本、预览、PDF 与图片全屏阅读的可靠单击/退出交互、iPad 原生系统分屏多窗口、HTML 预览脚本执行确认、关闭未保存文件时的保存提示、可折叠设置页预览，以及大量文件启动恢复流畅度优化。"
+  "en-US": "EOF 1.0.5 (35). Unsaved edits now survive a crash or power loss: when autosave is off, or a file could not be saved, EOF keeps a backup of your changes and brings them back the next time you open the app, without touching the original file. Close Others also keeps any tab whose changes are not saved yet.",
+  "zh-Hans": "EOF 1.0.5 (35)。未保存的改动不再因崩溃或断电丢失：关闭自动保存、或文件暂时无法保存时，EOF 会为你的改动保留备份，下次打开 App 时原样恢复，且不会改动原文件。“关闭其他”也会保留尚未保存改动的标签页。"
 }
