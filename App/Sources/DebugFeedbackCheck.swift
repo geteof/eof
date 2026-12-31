@@ -12,12 +12,19 @@ import EOFCore
 ///                      main-thread stall and the restored count to Documents/restore.txt.
 ///     -settings        opens Settings once the window is up.
 ///     -closeprompt     makes a new file with text and asks to close it.
+///     -crashwrite      (with -open project/src/app.js) turns autosave off, types a line into
+///                      the file, waits for its draft, writes Documents/crashwrite.txt and kills
+///                      the app, as a crash or power loss would.
+///     -crashrestore    (without -open) checks that the typed line came back over the unchanged
+///                      file, then closes it, turns autosave on again and writes Documents/crash.txt.
 enum FeedbackCheck {
     private static let arguments = ProcessInfo.processInfo.arguments
     static var isRequested: Bool { arguments.contains("-feedbackcheck") }
     static var restoreRequested: Bool { arguments.contains("-restorecheck") }
     static var showsSettings: Bool { arguments.contains("-settings") }
     static var closePromptRequested: Bool { arguments.contains("-closeprompt") }
+    static var crashWriteRequested: Bool { arguments.contains("-crashwrite") }
+    static var crashRestoreRequested: Bool { arguments.contains("-crashrestore") }
 
     private static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
@@ -79,6 +86,60 @@ enum FeedbackCheck {
             check("restoreTabsInWindow", (window?.documentIDs.count ?? 0) == model.documents.count, "\(window?.documentIDs.count ?? -1)")
             check("restoreShowsOne", window?.primaryID != nil)
             write("restore.txt")
+        }
+    }
+
+    // MARK: - Crash recovery
+
+    private static let crashLine = "// typed just before the crash\n"
+    private static func crashFile(_ model: AppModel) -> EditorDocument? {
+        model.documents.first { $0.url?.lastPathComponent == "app.js" }
+    }
+    private static func diskText(_ document: EditorDocument?) -> String {
+        guard let url = document?.url else { return "" }
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+    private static func draftExists(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return FileManager.default.fileExists(atPath: FileAccess.draftsDirectory.appendingPathComponent(id).path)
+    }
+
+    static func startCrashWrite(_ model: AppModel) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            lines = []
+            AppSettings.shared.autosave = false
+            guard let document = crashFile(model) else {
+                check("crashFileOpen", false)
+                write("crashwrite.txt")
+                return
+            }
+            document.controller.select(NSRange(location: 0, length: 0), focus: true)
+            document.controller.insert(crashLine)
+            // Autosave waits 1.5 s after typing stops, the session save another 0.5 s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                check("typed", document.text.hasPrefix(crashLine))
+                check("dirty", document.isDirty)
+                check("fileUnchanged", !diskText(document).hasPrefix(crashLine))
+                check("draftWritten", draftExists(document.draftID), "\(document.draftID ?? "nil")")
+                write("crashwrite.txt")
+                kill(getpid(), SIGKILL)
+            }
+        }
+    }
+
+    static func startCrashRestore(_ model: AppModel) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            lines = []
+            let document = crashFile(model)
+            check("restoredFile", document != nil, "\(model.documents.map(\.name))")
+            check("restoredEdits", document?.text.hasPrefix(crashLine) == true)
+            check("restoredDirty", document?.isDirty == true)
+            check("fileStillUnchanged", document != nil && !diskText(document).hasPrefix(crashLine))
+            let draftID = document?.draftID
+            if let document { model.close(document) }
+            check("draftDroppedOnClose", draftID != nil && !draftExists(draftID), "\(draftID ?? "nil")")
+            AppSettings.shared.autosave = true
+            write("crash.txt")
         }
     }
 

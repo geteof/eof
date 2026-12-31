@@ -44,7 +44,12 @@ xcrun simctl ui "$udid" appearance dark
 run 06-settings-dark 8 -settings
 xcrun simctl ui "$udid" appearance light
 run 07-close-prompt 8 -closeprompt
-run 08-short-file 6 -open project/src/app.js -selftest
+# Edits with autosave off survive a crash: type, kill the app, relaunch.
+run 08-crash-write 10 -open project/src/app.js -crashwrite
+cp "$docs/crashwrite.txt" "$out/" 2> /dev/null
+run 09-crash-restore 12 -crashrestore
+cp "$docs/crash.txt" "$out/" 2> /dev/null
+run 10-short-file 6 -open project/src/app.js -selftest
 cp "$docs/selftest.txt" "$out/" 2> /dev/null
 xcrun simctl terminate "$udid" "$bid" 2> /dev/null
 
@@ -66,10 +71,11 @@ if [ -n "$ipad" ]; then
   mkdir -p "$docs"
   cp -R Samples/* "$docs/"
   xcrun simctl ui "$udid" appearance dark
-  run 09-ipad-settings-dark 10 -settings
+  run 11-ipad-settings-dark 10 -settings
   xcrun simctl terminate "$udid" "$bid" 2> /dev/null
   xcrun simctl shutdown "$udid" 2> /dev/null
 fi
 
 for f in "$out"/*.txt; do echo "== $f"; cat "$f"; echo; done
-grep -q "RESULT ALL PASSED" "$out/feedback.txt" && grep -q "RESULT ALL PASSED" "$out/restore.txt"
+grep -q "RESULT ALL PASSED" "$out/feedback.txt" && grep -q "RESULT ALL PASSED" "$out/restore.txt" \
+  && grep -q "RESULT ALL PASSED" "$out/crashwrite.txt" && grep -q "RESULT ALL PASSED" "$out/crash.txt"

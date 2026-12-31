@@ -169,6 +169,8 @@ struct RootView: View {
             }
         }
         if FeedbackCheck.restoreRequested { FeedbackCheck.startRestoreCheck(model) }
+        if FeedbackCheck.crashWriteRequested { FeedbackCheck.startCrashWrite(model) }
+        if FeedbackCheck.crashRestoreRequested { FeedbackCheck.startCrashRestore(model) }
         if FeedbackCheck.isRequested {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FeedbackCheck.run(model) }
         }
