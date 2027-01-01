@@ -31,6 +31,15 @@ run() { # name, seconds, arguments…
   xcrun simctl io "$udid" screenshot "$out/$name.png" > /dev/null 2>&1
 }
 
+# Waits for a check's report instead of a fixed time: a slow runner can take several seconds
+# longer to launch, and a fixed wait then reads no report, or the previous run's.
+await_report() { # file, seconds
+  local waited=0
+  while [ ! -s "$docs/$1" ] && [ "$waited" -lt "$2" ]; do sleep 1; waited=$((waited + 1)); done
+  cp "$docs/$1" "$out/" 2> /dev/null
+}
+rm -f "$docs"/preview.txt "$docs"/crashwrite.txt "$docs"/crash.txt
+
 xcrun simctl ui "$udid" appearance light
 run 01-feedbackcheck 30 -open life/life.html -feedbackcheck
 cp "$docs/feedback.txt" "$out/" 2> /dev/null
@@ -41,7 +50,7 @@ cp "$docs/restore.txt" "$out/" 2> /dev/null
 run 04-script-prompt 8 -open life/life.html -preview
 # A single-file web app that uses storage, IndexedDB and the history API at start: blank before.
 run 04b-html-app 9 -open web/app.html -preview -previewJS YES -previewcheck
-cp "$docs/preview.txt" "$out/" 2> /dev/null
+await_report preview.txt 30
 run 05-settings-light 8 -settings
 xcrun simctl ui "$udid" appearance dark
 run 06-settings-dark 8 -settings
@@ -49,9 +58,10 @@ xcrun simctl ui "$udid" appearance light
 run 07-close-prompt 8 -closeprompt
 # Edits with autosave off survive a crash: type, kill the app, relaunch.
 run 08-crash-write 10 -open project/src/app.js -crashwrite
-cp "$docs/crashwrite.txt" "$out/" 2> /dev/null
+# The app kills itself right after writing this report, as a crash would.
+await_report crashwrite.txt 40
 run 09-crash-restore 12 -crashrestore
-cp "$docs/crash.txt" "$out/" 2> /dev/null
+await_report crash.txt 40
 run 10-short-file 6 -open project/src/app.js -selftest
 cp "$docs/selftest.txt" "$out/" 2> /dev/null
 xcrun simctl terminate "$udid" "$bid" 2> /dev/null
