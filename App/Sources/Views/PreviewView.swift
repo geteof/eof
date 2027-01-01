@@ -125,6 +125,7 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
 
     private var subscription: AnyCancellable?
     private weak var document: EditorDocument?
+    private let server: PreviewDocumentServer
     private let isMarkdown: Bool
     private var shellLoaded = false
     /// Mermaid is large, so it is loaded into a page only once a diagram appears there.
@@ -139,6 +140,12 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = self.allowsJavaScript
         configuration.dataDetectorTypes = []
+        // Storage a page writes stays with this preview and is gone when it closes: previews of
+        // different files share one address, and must not read each other's data.
+        configuration.websiteDataStore = .nonPersistent()
+        server = PreviewDocumentServer()
+        server.document = document
+        configuration.setURLSchemeHandler(server, forURLScheme: PreviewNavigationPolicy.documentScheme)
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         webView.isOpaque = false
@@ -198,9 +205,9 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
     private func render() {
         guard let document else { return }
         let webView = webView
-        let text = document.text
         if isMarkdown {
             guard shellLoaded else { return }
+            let text = document.text
             DispatchQueue.global(qos: .userInitiated).async {
                 let html = MarkdownHTML.render(text)
                 guard let data = try? JSONSerialization.data(withJSONObject: [html]), let json = String(data: data, encoding: .utf8) else { return }
@@ -211,9 +218,37 @@ final class PreviewController: NSObject, WKNavigationDelegate, UIScrollViewDeleg
                 }
             }
         } else {
-            webView.loadHTMLString(text, baseURL: nil)
+            // From the page's own address, as a browser opens a file: see PreviewDocumentServer.
+            webView.load(URLRequest(url: PreviewNavigationPolicy.documentURL, cachePolicy: .reloadIgnoringLocalCacheData))
         }
     }
+}
+
+/// Serves an HTML document to its preview at the preview's own address. Loaded as a string, a
+/// page has none (about:blank), and WebKit then refuses it local storage, IndexedDB and the
+/// history API; single-file web apps that use them at start fail before drawing anything, which
+/// showed as a blank preview of pages a browser opens fine.
+///
+/// Only the page itself is served, for any path a web app moves to with the history API. Other
+/// requests on the scheme get 404: the preview reads the one file and nothing beside it.
+private final class PreviewDocumentServer: NSObject, WKURLSchemeHandler {
+    weak var document: EditorDocument?
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let isPage = task.request.mainDocumentURL == url
+        let body = isPage ? Data((document?.text ?? "").utf8) : Data()
+        let headers = [
+            "Content-Type": isPage ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+        ]
+        guard let response = HTTPURLResponse(url: url, statusCode: isPage ? 200 : 404, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
+        task.didReceive(response)
+        task.didReceive(body)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
 // MARK: - Mermaid

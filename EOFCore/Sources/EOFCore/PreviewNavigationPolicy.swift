@@ -12,6 +12,15 @@ public enum PreviewNavigationPolicy {
         case openExternally(URL)
     }
 
+    /// The scheme an HTML preview's page is served from. A page needs an address of its own, as
+    /// a browser gives a file it opens: WebKit denies a page with none (about:blank) storage and
+    /// history, and the many single-file web apps that use them at start stop before drawing.
+    public static let documentScheme = "eof-preview"
+
+    /// The address of an HTML preview's page. Every preview uses the same one; each keeps its
+    /// storage apart in a data store of its own.
+    public static let documentURL = URL(string: "\(documentScheme)://document/")!
+
     public static func decide(url: URL?, isLinkActivated: Bool) -> Decision {
         guard let url else {
             return isLinkActivated ? .cancel : .allow
@@ -21,20 +30,27 @@ public enum PreviewNavigationPolicy {
             if scheme == "http" || scheme == "https" || scheme == "mailto" {
                 return .openExternally(url)
             }
-            if isLocalAboutDocument(url), let fragment = url.fragment, !fragment.isEmpty {
+            if isLocalDocument(url), let fragment = url.fragment, !fragment.isEmpty {
                 return .allow
             }
             return .cancel
         }
-        if isLocalAboutDocument(url) || scheme == "data" || scheme == "blob" {
+        if isLocalDocument(url) || scheme == "data" || scheme == "blob" {
             return .allow
         }
         return .cancel
     }
 
-    private static func isLocalAboutDocument(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "about" else { return false }
-        let base = url.absoluteString.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first?.lowercased() ?? ""
-        return base == "about:blank" || base == "about:srcdoc"
+    /// The preview's own page: the served HTML document, or the blank page Markdown renders into.
+    private static func isLocalDocument(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "about":
+            let base = url.absoluteString.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first?.lowercased() ?? ""
+            return base == "about:blank" || base == "about:srcdoc"
+        // Any path: a web app may rewrite its address with the history API, and a reload or an
+        // in-page link from there is still the same document.
+        case documentScheme: return url.host?.lowercased() == documentURL.host
+        default: return false
+        }
     }
 }

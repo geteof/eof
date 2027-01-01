@@ -461,6 +461,25 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(PreviewNavigationPolicy.decide(url: js, isLinkActivated: true), .cancel)
         XCTAssertEqual(PreviewNavigationPolicy.decide(url: nil, isLinkActivated: true), .cancel)
     }
+
+    func testPreviewNavigationPolicyAllowsTheServedDocument() {
+        let page = PreviewNavigationPolicy.documentURL
+        let routed = URL(string: "eof-preview://document/settings/theme")!
+        let anchor = URL(string: "eof-preview://document/#intro")!
+        let routedAnchor = URL(string: "eof-preview://document/settings#intro")!
+        let otherHost = URL(string: "eof-preview://elsewhere/")!
+
+        XCTAssertEqual(page.scheme, PreviewNavigationPolicy.documentScheme)
+        // The page itself, also after a web app rewrote its path with the history API.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: page, isLinkActivated: false), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: routed, isLinkActivated: false), .allow)
+        // In-page anchors work; a tapped link to another path is not followed.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: anchor, isLinkActivated: true), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: routedAnchor, isLinkActivated: true), .allow)
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: routed, isLinkActivated: true), .cancel)
+        // Nothing else on the scheme is the document.
+        XCTAssertEqual(PreviewNavigationPolicy.decide(url: otherHost, isLinkActivated: false), .cancel)
+    }
 }
 
 final class ReviewPromptPolicyTests: XCTestCase {
