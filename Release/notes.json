@@ -1,4 +1,4 @@
 {
-  "en-US": "EOF 1.0.5 (35). Unsaved edits now survive a crash or power loss: when autosave is off, or a file could not be saved, EOF keeps a backup of your changes and brings them back the next time you open the app, without touching the original file. Close Others also keeps any tab whose changes are not saved yet.",
-  "zh-Hans": "EOF 1.0.5 (35)。未保存的改动不再因崩溃或断电丢失：关闭自动保存、或文件暂时无法保存时，EOF 会为你的改动保留备份，下次打开 App 时原样恢复，且不会改动原文件。“关闭其他”也会保留尚未保存改动的标签页。"
+  "en-US": "EOF 1.0.5 (36). HTML previews of single-file web apps no longer come up blank: a previewed page now has an address of its own, so pages that keep settings in local storage or change their route at start work as they do in a browser. Also in 1.0.5: unsaved edits survive a crash or power loss. When autosave is off, or a file could not be saved, EOF keeps a backup of your changes and brings them back the next time you open the app, without touching the original file.",
+  "zh-Hans": "EOF 1.0.5 (36)。单文件网页应用的 HTML 预览不再白屏：预览中的网页现在拥有自己的地址，启动时读写本地存储或切换页面路由的网页，都能像在浏览器中一样正常显示。1.0.5 同时包含：未保存的改动不再因崩溃或断电丢失。关闭自动保存、或文件暂时无法保存时，EOF 会为你的改动保留备份，下次打开 App 时原样恢复，且不会改动原文件。"
 }
