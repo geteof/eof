@@ -38,15 +38,14 @@ await_report() { # file, seconds
   while [ ! -s "$docs/$1" ] && [ "$waited" -lt "$2" ]; do sleep 1; waited=$((waited + 1)); done
   cp "$docs/$1" "$out/" 2> /dev/null
 }
-rm -f "$docs"/preview.txt "$docs"/crashwrite.txt "$docs"/crash.txt
+rm -f "$docs"/feedback.txt "$docs"/restore.txt "$docs"/preview.txt "$docs"/crashwrite.txt "$docs"/crash.txt
 
 xcrun simctl ui "$udid" appearance light
 run 01-feedbackcheck 30 -open life/life.html -feedbackcheck
-cp "$docs/feedback.txt" "$out/" 2> /dev/null
+await_report feedback.txt 90
 run 02-restore-early 1.5 -restorecheck
-sleep 14
+await_report restore.txt 60
 xcrun simctl io "$udid" screenshot "$out/03-restore-done.png" > /dev/null 2>&1
-cp "$docs/restore.txt" "$out/" 2> /dev/null
 run 04-script-prompt 8 -open life/life.html -preview
 # A single-file web app that uses storage, IndexedDB and the history API at start: blank before.
 run 04b-html-app 9 -open web/app.html -preview -previewJS YES -previewcheck
