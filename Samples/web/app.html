@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes</title>
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+  body { margin: 0; padding: 24px; }
+  h1 { font-size: 1.6em; margin: 0 0 12px; }
+  li { margin: 6px 0; }
+  .meta { color: #888; font-size: 0.9em; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  // A single-file web app, as a bundler writes one: it reads its saved state, opens its
+  // database and sets its route before drawing anything. Any of these throwing leaves the page
+  // blank, as WebKit does for a page with no address of its own.
+  const opens = Number(localStorage.getItem("opens") || 0) + 1;
+  localStorage.setItem("opens", String(opens));
+  history.replaceState({ view: "notes" }, "", "/notes");
+  const request = indexedDB.open("notes", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("notes");
+  request.onerror = () => { throw request.error; };
+  request.onsuccess = () => {
+    document.getElementById("app").innerHTML =
+      "<h1>Notes</h1>" +
+      "<ul><li>Pack for the trip</li><li>Call the bank about the card</li><li>Draft the talk outline</li></ul>" +
+      "<p class=\"meta\">Opened " + opens + " time(s) · route " + location.pathname + "</p>";
+    document.body.dataset.state = "ready";
+  };
+</script>
+</body>
+</html>

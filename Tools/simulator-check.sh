@@ -39,6 +39,9 @@ sleep 14
 xcrun simctl io "$udid" screenshot "$out/03-restore-done.png" > /dev/null 2>&1
 cp "$docs/restore.txt" "$out/" 2> /dev/null
 run 04-script-prompt 8 -open life/life.html -preview
+# A single-file web app that uses storage, IndexedDB and the history API at start: blank before.
+run 04b-html-app 9 -open web/app.html -preview -previewJS YES -previewcheck
+cp "$docs/preview.txt" "$out/" 2> /dev/null
 run 05-settings-light 8 -settings
 xcrun simctl ui "$udid" appearance dark
 run 06-settings-dark 8 -settings
@@ -78,4 +81,5 @@ fi
 
 for f in "$out"/*.txt; do echo "== $f"; cat "$f"; echo; done
 grep -q "RESULT ALL PASSED" "$out/feedback.txt" && grep -q "RESULT ALL PASSED" "$out/restore.txt" \
-  && grep -q "RESULT ALL PASSED" "$out/crashwrite.txt" && grep -q "RESULT ALL PASSED" "$out/crash.txt"
+  && grep -q "RESULT ALL PASSED" "$out/crashwrite.txt" && grep -q "RESULT ALL PASSED" "$out/crash.txt" \
+  && grep -q "RESULT ALL PASSED" "$out/preview.txt"

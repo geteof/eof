@@ -14,6 +14,8 @@ import EOFCore
 ///     -selftest         drive the editor through its commands and write Documents/selftest.txt
 ///     -sidebar          show the sidebar once the files have loaded (the sidebar page when narrow)
 ///     -layoutreport     write window, safe-area and bar geometry to Documents/layout.txt
+///     -previewcheck     (with -preview and scripts allowed, e.g. -previewJS YES) read what the
+///                       HTML preview page drew and write Documents/preview.txt
 ///     -grammarcheck     load every grammar's packed tables and the Mermaid library, and write one
 ///                       PASS/FAIL line each, with load times, to Documents/grammars.txt
 enum DebugLaunch {
@@ -55,6 +57,9 @@ enum DebugLaunch {
         if arguments.contains("-layoutreport") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) { layoutReport(document) }
         }
+        if arguments.contains("-previewcheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { previewCheck(document) }
+        }
         if arguments.contains("-selftest") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { selfTest(document) }
         }
@@ -87,6 +92,31 @@ extension DebugLaunch {
 
     /// Exercises the editor commands the way menus and the keyboard bar call them, then writes one
     /// PASS/FAIL line per check. Everything is undone at the end.
+    /// Reads the preview the screen shows: whether the page finished starting (Samples/web/app.html
+    /// sets data-state once its storage, database and route calls worked) and what it drew.
+    static func previewCheck(_ document: EditorDocument) {
+        let output = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("preview.txt")
+        guard let webView = document.previewController?.webView else {
+            try? "FAIL previewShown\nRESULT 1 FAILED".write(to: output, atomically: true, encoding: .utf8)
+            return
+        }
+        let script = "JSON.stringify([document.body.dataset.state || '', location.href, document.body.innerText])"
+        webView.evaluateJavaScript(script) { result, error in
+            var lines: [String] = []
+            let values = (result as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? []
+            let state = values.count == 3 ? values[0] : ""
+            let href = values.count == 3 ? values[1] : ""
+            let text = values.count == 3 ? values[2] : ""
+            lines.append("page: \(href) state=\(state) error=\(error.map { "\($0)" } ?? "none")")
+            lines.append(state == "ready" ? "PASS pageStarted" : "FAIL pageStarted state=\(state)")
+            lines.append(text.contains("Pack for the trip") ? "PASS pageDrew" : "FAIL pageDrew \(text.prefix(80))")
+            lines.append(href.hasSuffix("/notes") ? "PASS routeSet" : "FAIL routeSet \(href)")
+            let failures = lines.filter { $0.hasPrefix("FAIL") }.count
+            lines.append("RESULT \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+            try? lines.joined(separator: "\n").write(to: output, atomically: true, encoding: .utf8)
+        }
+    }
+
     static func selfTest(_ document: EditorDocument) {
         let editor = document.controller
         var lines: [String] = []
